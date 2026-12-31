@@ -88,8 +88,9 @@ not a guarantee of service availability or future pricing.
 
 ## Ownership, workspaces, and integration
 
-- Use a GitHub task/sub-issue per independently accepted work package. A read-only
-  harness smoke test may use named work packages on the setup issue.
+- Use a GitHub task/sub-issue per independently accepted work package. Harness
+  smoke tests may use named work packages on the setup issue, including disposable
+  writable fixtures in isolated worktrees that are never merged into product branches.
 - One builder owns integration; one worker owns each task/worktree. Record the
   session ID and checkout on the coordination issue.
 - Prepare worktrees from an explicit base with harness guidance available in them.
