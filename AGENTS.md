@@ -6,6 +6,7 @@ with the project-management agent; do not infer features from the project name.
 ## Start here
 
 - [Working agreement](docs/workflow.md): ownership, ticket lifecycle, and completion.
+- [Agent harness](docs/harness.md): roles, model routing, worker swarms, and verification boundaries.
 - [Restart context](docs/restart-context.md): confirmed history and the first PM conversation.
 - [GitHub Issues](https://github.com/dilling/dragonblood/issues): backlog, acceptance criteria, decisions, and evidence.
 - [GitHub Project](https://github.com/users/dilling/projects/2): ordering and workflow status.
@@ -27,3 +28,8 @@ a second backlog or status ledger in Markdown.
 
 Select `pm`, or run `/pm`, to discuss scope and coordinate work.
 Its definition is `.opencode/agents/pm.md`.
+
+Use `/design` for conceptual work, `/implement` for bounded implementation,
+`/swarm` for explicit parallel worker runs, and `/evaluate` for a fresh independent
+evaluation. See the harness guide before delegation. Harness setup precedes product
+scoping; consult the live issues for prerequisite acceptance.

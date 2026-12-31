@@ -1,0 +1,131 @@
+# Agent harness
+
+## Roles and model routing
+
+| Role | Entry point | Model | Responsibility |
+| --- | --- | --- | --- |
+| PM | `/pm` | Current session model | Scope agreement, sequencing, tickets, handoffs, acceptance |
+| Designer | `/design` | GPT-6.3 Astra, high | Heavy conceptual design, domain models, architecture, tradeoffs |
+| Builder | `/implement` or `/swarm` | GPT-6.3 Astra, high | Implementation planning, worker coordination, integration |
+| Worker | Builder's `worker` subagent | DeepSeek V4.1 Flash, high | One bounded implementation or test task |
+| Evaluator | `/evaluate` | GPT-6.3 Astra, high | Independent verification of the integrated revision |
+
+Exact model references live in `opencode.json`. No automatic fallback or cost-based
+downgrade is authorized. Model unavailability is a blocker to report.
+The user selected flagship leads and DeepSeek workers during harness setup.
+The PM must route consequential conceptual work to the designer, not cheap workers.
+Worker output is implementation evidence, not design authority.
+
+**Use the commands for model selection.** OpenCode commands select their agent's
+configured model. Merely choosing a primary agent in an existing session does not
+change that session's separately selected model. Confirm the model in the UI if
+switching roles manually. Parent agents must not override a child's pinned model.
+This is routing configuration and an operating agreement, not a hard model-access
+policy that prevents a user from manually choosing a different model.
+
+`/evaluate` always starts a fresh child session, keeping evaluation separate from
+the session that wrote the implementation. The PM can also launch the configured
+evaluator directly with a complete task contract.
+
+## Execution path
+
+1. PM agrees the outcome and ticket readiness with the user.
+2. Designer resolves conceptual questions and records approved decisions.
+3. Builder implements directly or dispatches bounded workers.
+4. Builder integrates and runs checks on the combined result.
+5. A fresh evaluator checks that revision against the acceptance criteria.
+6. PM reconciles evidence and records user acceptance where required.
+
+Read-only research may run concurrently. Concurrent code changes require separate
+worktrees. Default ordinary implementation remains one active task. `/swarm` is an
+explicit request for a bounded parallel run, not an always-on agent organization.
+
+## Nested delegation
+
+The project sets `experimental.subagent_depth` to `2` for:
+
+```text
+PM (primary)
+  → builder (child)
+      → worker (grandchild, leaf)
+  → designer (child, leaf)
+  → evaluator (child, leaf)
+```
+
+The builder may launch only workers. Workers, designer, and evaluator have
+subagent permission denied. PM delegation is limited to the named roles.
+Use built-in subagents, not independent-session creation or CLI loops that bypass
+this structure. The setting is experimental; verify behavior after tool upgrades.
+
+## Swarm run contract
+
+Before dispatch, record on the coordination issue:
+
+```text
+Outcome / parent issue:
+Approved design and base revision:
+Tasks with acceptance criteria and owned paths/interfaces:
+Worker model:
+Max active workers:
+Max total worker launches (including retries):
+Time/spend constraints, if supplied:
+Integration owner and branch/worktree:
+Verification commands and evaluator handoff:
+Stop conditions:
+```
+
+`/swarm` defaults to **4 active workers and 4 total launches**, including retries.
+The user may request a different envelope, including a 50-worker batch. Distinguish
+50 total tasks from 50 simultaneously active workers. Scale only when the work
+really partitions and provider/local capacity supports it; a queue of 50 tasks can
+be processed in smaller waves.
+
+Counts and any supplied time/spend budgets are **agent-managed limits**, not a
+hard scheduler or billing cutoff. No daemon, automatic cost meter, or 50-worker
+capacity guarantee is installed by these profiles. Hard spending limits belong
+in provider controls or a separately tested runner. Catalog pricing is informational,
+not a guarantee of service availability or future pricing.
+
+## Ownership, workspaces, and integration
+
+- Use a GitHub task/sub-issue per independently accepted work package. A read-only
+  harness smoke test may use named work packages on the setup issue.
+- One builder owns integration; one worker owns each task/worktree. Record the
+  session ID and checkout on the coordination issue.
+- Prepare worktrees from an explicit base with harness guidance available in them.
+- Workers must move their own session to the assigned checkout before any edit or
+  directory-dependent tool call. Verify the branch, base, and working directory.
+- Assign shared interfaces and heavily shared files to one owner, or sequence them.
+- Keep dependencies out of the runnable queue until their required output is integrated.
+- Workers return scoped commits, diffs, checks, and gaps to the builder.
+- Integrate serially into a dedicated branch/worktree; run combined checks afterward.
+- Retain unresolved worktrees. Clean up only after work is safely integrated or
+  explicitly discarded, and stop temporary processes before handoff.
+
+Worktrees prevent accidental shared-checkout editing; they are not OS sandboxes.
+Agents still have the host's tool authority. Evaluator edit denial prevents direct
+edit-tool changes but cannot make shell-based testing inherently read-only.
+
+## Failure and recovery
+
+- Reconcile existing sessions, branches, and issue handoffs before resuming a run.
+  Do not automatically redispatch work whose outcome is unknown.
+- Consume completion notifications, not polling loops. Record completed slots.
+- On quota/rate-limit errors, lower concurrency or pause; do not launch replacements
+  while the original worker may still be running.
+- Failed or blocked work returns to the builder with evidence. Retries consume
+  the total-launch budget and must address a specific diagnosed problem.
+- Stop dispatch on exhausted run limits, unavailable pinned models, conflicting
+  ownership, missing design decisions, or failures that invalidate dependent tasks.
+- At three rounds of the same problem, revisit the approach with the PM/designer.
+
+## What verification establishes
+
+Configuration loading establishes role discovery and model references, not successful
+provider calls. A live small-worker smoke test establishes only the exercised routing
+and delegation path. Actual worktree/integration and high-concurrency capacity must be
+tested separately if not exercised in that test.
+
+Keep dated verification evidence and limitations on the harness issue/PR rather
+than maintaining a second status log here. Product scoping resumes after the user
+accepts the harness setup; see issues #2 and #1.

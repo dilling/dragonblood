@@ -14,6 +14,10 @@
 
 ## First PM conversation
 
+The user subsequently requested completing the builder, evaluator, design, and
+swarm harness before this conversation. Check issue #2 and its acceptance status
+before resuming product scoping in issue #1.
+
 Ask the user to describe the narrower starting point: who it serves, what complete
 experience it should enable, and what would make the first milestone worth using.
 Build on their answer before requesting more background.
