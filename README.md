@@ -26,7 +26,7 @@ Work is organized as **milestone → deliverable → task**, moving through
 | Command | Purpose |
 | --- | --- |
 | `/pm` | Project coordination and decisions |
-| `/design` | Conceptual design with GPT-6.3 Astra high |
+| `/design` | Conceptual design with GPT-6.3 Astra high and optional [read-only research](docs/harness.md#designer-research) |
 | `/implement` | Bounded implementation with the flagship builder |
 | `/swarm` | Builder-coordinated DeepSeek workers; default 4 active / 4 total |
 | `/evaluate` | Fresh independent flagship evaluation |
