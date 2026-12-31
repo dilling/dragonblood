@@ -7,6 +7,12 @@
     "designer": {
       "model": "openai/gpt-6.3-astra#high"
     },
+    "researcher-quick": {
+      "model": "opencode/deepseek-v4.1-flash-free#low"
+    },
+    "researcher-deep": {
+      "model": "openai/gpt-6.3-astra#high"
+    },
     "builder": {
       "model": "openai/gpt-6.3-astra#high"
     },
