@@ -46,6 +46,9 @@ Create a milestone after its outcome is agreed; no speculative dates or estimate
 New issues start in Backlog. Move incomplete reviews back to In Progress with
 specific feedback. Start with one active deliverable and one implementation task;
 change that limit deliberately when work is independently executable.
+An explicit `/swarm` request uses the bounded run contract in
+[the harness guide](harness.md); it does not expand product scope or authorize
+unlimited workers.
 
 For a blocked item, keep its current status, add `blocked`, and record the blocker,
 who or what can resolve it, and the next action. Use native dependency links when
@@ -91,6 +94,8 @@ and links. Do not count cancellation as delivery.
 
 An independent reviewer or evaluator is useful when warranted by complexity or
 uncertainty. It is not a mandatory extra agent for every minor change.
+Swarm-produced implementation requires independent evaluation of the integrated
+revision; per-worker checks do not establish that the combined result works.
 
 ## PM authority
 
