@@ -13,36 +13,35 @@ commands:
     issuer: gm
     inputs: {subject: entity, dc: integer}
     resolve:
-      - roll: d20
-        as: initial
-        bonuses:
-          strength: subject.strength_mod
-      - window: check_review
-        owner: subject
-        values: {total: initial.total, dc: dc}
-        as: reviewed
+      - call: ability_check
+        with: {subject: subject, dc: dc, bonus: subject.strength_mod}
+        as: check
       - record: check_finished
         values:
           subject: subject
-          total: reviewed.total
-          passed: reviewed.total >= dc
+          total: check.total
+          passed: check.total >= dc
 
-windows:
-  check_review:
-    values: {total: integer, dc: integer}
-    contributions: {total: sum}
+internal:
+  ability_check:
+    inputs: {subject: entity, dc: integer, bonus: integer}
+    resolve:
+      - roll: d20
+        as: initial
+        bonuses: {ability: bonus}
+    result: {total: initial.total}
 
 features:
   tactical_mind:
-    at: check_review
-    when: total < dc and self.second_wind > 0
+    after: ability_check
+    when: self == args.subject and result.total < args.dc and self.second_wind > 0
     optional: Use Tactical Mind?
     resolve:
       - roll: d10
         as: extra
-      - contribute: total
+      - add: result.total
         value: extra.total
-      - if: total + extra.total >= dc
+      - if: result.total >= args.dc
         then:
           - spend: self.second_wind
             amount: 1

@@ -32,17 +32,17 @@ commands:
 
 features:
   reactive_strike:
-    at: before_crossing
+    before: entity_moved
     when: >
-      self != mover and self.reactions > 0 and 'exposed' in tags
-      and distance(self, origin) <= self.reach
+      self != event.mover and self.reactions > 0 and 'exposed' in event.tags
+      and distance(self, event.origin) <= self.reach
     limit: once_per_walk
     optional: Make a Reactive Strike?
     resolve:
       - spend: self.reactions
         amount: 1
       - record: reactive_strike_elected
-        values: {attacker: self, target: mover}
+        values: {attacker: self, target: event.mover}
 
 example:
   turn: runner

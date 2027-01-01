@@ -14,45 +14,32 @@ commands:
     resolve:
       - set: turn
         value: actor
-      - window: turn_started
-        owner: all
-        values: {actor: actor}
   test_balance:
     label: Test balance
     issuer: controller
     requires: self == turn
+    defaults: {advantage: false, disadvantage: false}
     resolve:
-      - window: ability_roll
-        owner: self
-        values: {advantage: false, disadvantage: false}
-        as: mode
       - roll: d20
         as: balance
-        copies: "if(mode.advantage == mode.disadvantage, 1, 2)"
-        keep: "if(mode.disadvantage, 'lowest', 'highest')"
+        copies: "if(advantage == disadvantage, 1, 2)"
+        keep: "if(disadvantage, 'lowest', 'highest')"
         bonuses: {dexterity: self.dexterity_mod}
-
-windows:
-  turn_started:
-    values: {actor: entity}
-  ability_roll:
-    values: {advantage: boolean, disadvantage: boolean}
-    contributions: {advantage: any, disadvantage: any}
 
 features:
   steady:
-    at: ability_roll
+    before: test_balance
+    when: self == command.actor
     resolve:
-      - contribute: advantage
-        value: true
+      - enable: args.advantage
   poisoned:
-    at: ability_roll
+    before: test_balance
+    when: self == command.actor
     resolve:
-      - contribute: disadvantage
-        value: true
+      - enable: args.disadvantage
     expires:
-      at: turn_started
-      when: actor == source
+      after: begin_turn
+      when: args.actor == source
 
 example:
   turn: orc

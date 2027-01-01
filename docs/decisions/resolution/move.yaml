@@ -21,23 +21,23 @@ commands:
 
 features:
   opportunity_attack:
-    at: before_crossing
+    before: entity_moved
     when: >
-      self != mover and self.reactions > 0 and 'own_speed' in tags
-      and distance(self, origin) <= self.reach
-      and distance(self, destination) > self.reach
+      self != event.mover and self.reactions > 0 and 'own_speed' in event.tags
+      and distance(self, event.origin) <= self.reach
+      and distance(self, event.destination) > self.reach
     optional: Make an Opportunity Attack?
     resolve:
       - spend: self.reactions
         amount: 1
       - record: opportunity_attack_elected
-        values: {attacker: self, target: mover}
+        values: {attacker: self, target: event.mover}
 
   pressure_plate:
-    at: after_crossing
-    when: destination == self.position
+    after: entity_moved
+    when: event.destination == self.position
     resolve:
-      - set: mover.immobilized
+      - set: event.mover.immobilized
         value: true
 
 example:

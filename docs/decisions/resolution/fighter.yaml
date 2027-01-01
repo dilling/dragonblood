@@ -22,14 +22,11 @@ commands:
     label: Attack
     issuer: controller
     requires: self == turn and self.action > 0
+    defaults: {count: 1}
     resolve:
       - spend: self.action
         amount: 1
-      - window: attack_count
-        owner: self
-        values: {count: 1}
-        as: allowance
-      - repeat: allowance.count
+      - repeat: count
         resolve:
           - choose: target
             from: entities
@@ -41,18 +38,15 @@ commands:
 internal:
   strike:
     inputs: {target: entity}
+    defaults: {bonus: 0, critical_at: 20}
     resolve:
-      - window: weapon_attack
-        owner: self
-        values: {tags: source.tags, bonus: 0, critical_at: 20}
-        as: attack
       - roll: d20
         as: hit
         bonuses:
           strength: self.strength_mod
-          training: attack.bonus
+          training: bonus
       - let: critical
-        value: hit.face >= attack.critical_at
+        value: hit.face >= critical_at
       - if: critical or (hit.face != 1 and hit.total >= target.ac)
         then:
           - roll: source.damage
@@ -65,31 +59,24 @@ internal:
           - record: missed
             values: {target: target}
 
-windows:
-  attack_count:
-    values: {count: integer}
-    contributions: {count: max}
-  weapon_attack:
-    values: {tags: tags, bonus: integer, critical_at: integer}
-    contributions: {bonus: sum, critical_at: min}
-
 features:
   extra_attack:
-    at: attack_count
+    before: attack
+    when: self == command.actor
     resolve:
-      - contribute: count
+      - at_least: args.count
         value: 2
   martial_training:
-    at: weapon_attack
-    when: "'martial' in tags"
+    before: strike
+    when: "self == command.actor and 'martial' in command.source.tags"
     resolve:
-      - contribute: bonus
+      - add: args.bonus
         value: self.proficiency
   improved_critical:
-    at: weapon_attack
-    when: "'weapon' in tags"
+    before: strike
+    when: "self == command.actor and 'weapon' in command.source.tags"
     resolve:
-      - contribute: critical_at
+      - at_most: args.critical_at
         value: 19
 
 example:
