@@ -2,6 +2,10 @@
 format: 1
 id: gatehouse
 
+sheets:
+  character:
+    grants: [move, unarmed_attack]
+
 example:
   turn: branna
   entities:
@@ -9,6 +13,7 @@ example:
       grants: [begin_turn, strength_check, damage, rest]
 
     branna:
+      sheet: character
       position: [1, 0]
       hp: 49
       max_hp: 49
@@ -25,7 +30,7 @@ example:
       speed: 30
       movement: 30
       immobilized: false
-      grants: [move, action_surge, use_second_wind]
+      grants: [action_surge, use_second_wind]
       inventory:
         iron_blade: greatsword
         chain: flail
@@ -45,12 +50,16 @@ example:
         - refresh_savage_attacker
 
     guard:
+      sheet: character
       position: [0, 0]
       hp: 30
       ac: 15
       strength: 14
       proficiency: 2
       action: 1
+      speed: 30
+      movement: 30
+      immobilized: false
       reactions: 1
       reach: 1
       inventory:
@@ -59,10 +68,17 @@ example:
       features: [martial_training, opportunity_attack]
 
     scout:
+      sheet: character
       position: [2, 0]
       hp: 12
       ac: 13
       dexterity: 13
+      strength: 10
+      proficiency: 2
+      action: 1
+      speed: 30
+      movement: 30
+      immobilized: false
       grants: [test_balance]
       features: [steady]
 
@@ -79,7 +95,7 @@ items:
     damage: 1d8
     equipped:
       grants:
-        - command: attack
+        - command: flail_attack
           with: {weapon: source}
 
   greatsword:
@@ -89,7 +105,7 @@ items:
     damage: 2d6
     equipped:
       grants:
-        - command: attack
+        - command: greatsword_attack
           with: {weapon: source}
 
 fields:
@@ -210,12 +226,31 @@ commands:
         bonuses: {ability: bonus}
     result: {total: initial.total}
 
-  attack:
-    label: Attack
+  unarmed_attack:
+    label: Unarmed Attack
+    resolve:
+      - call: attack
+
+  greatsword_attack:
+    label: Greatsword Attack
     inputs: {weapon: item}
+    resolve:
+      - call: attack
+        with: {weapon: weapon}
+
+  flail_attack:
+    label: Flail Attack
+    inputs: {weapon: item}
+    resolve:
+      - call: attack
+        with: {weapon: weapon}
+
+  attack:
+    inputs: {weapon: "item?"}
     defaults: {count: 1}
     requires: >
-      self == turn and self.hp > 0 and weapon == self.equipped.main_hand
+      self == turn and self.hp > 0
+      and (not has(weapon) or weapon == self.equipped.main_hand)
       and (self.action > 0 or (has(self.surge_action) and self.surge_action > 0))
     resolve:
       - repeat: count
@@ -239,7 +274,7 @@ commands:
                 else:
                   - spend: self.action
                     amount: 1
-          - if: not has(self.equipped.main_hand)
+          - if: has(weapon) and not has(self.equipped.main_hand)
             then:
               - choose: drawn
                 from: self.inventory
@@ -247,24 +282,31 @@ commands:
                 allow_stop: true
               - equip: drawn
                 slot: main_hand
-          - call: strike
-            with: {weapon: self.equipped.main_hand, target: target}
-          - if: index == 0 and count > 1 and self.hp > 0
+          - if: has(weapon)
+            then:
+              - call: strike
+                with: {weapon: self.equipped.main_hand, target: target}
+            else:
+              - call: strike
+                with: {target: target}
+          - if: has(weapon) and index == 0 and count > 1 and self.hp > 0
             then:
               - unequip: main_hand
                 optional: Stow your weapon after the first attack?
 
   strike:
-    inputs: {weapon: item, target: entity}
+    inputs: {weapon: "item?", target: entity}
     requires: >
       self.hp > 0 and target.hp > 0 and self != target
-      and adjacent(self, target) and weapon == self.equipped.main_hand
+      and adjacent(self, target) and (not has(weapon) or weapon == self.equipped.main_hand)
     defaults: {bonus: 0, critical_at: 20, advantage: false, disadvantage: false}
     resolve:
       - roll: d20_test
         with: {advantage: advantage, disadvantage: disadvantage}
         as: hit
-        bonuses: {strength: self.strength_mod, training: bonus}
+        bonuses:
+          strength: self.strength_mod
+          training: "if(has(weapon), bonus, self.proficiency)"
       - let: critical
         value: hit.face >= critical_at
       - if: critical or (hit.face != 1 and hit.total >= target.ac)
@@ -272,12 +314,22 @@ commands:
           - if: critical
             then:
               - record: critical_hit
-                values: {weapon: weapon, target: target}
-          - call: weapon_hit
-            with: {weapon: weapon, target: target, critical: critical}
+                values: {target: target}
+          - if: has(weapon)
+            then:
+              - call: weapon_hit
+                with: {weapon: weapon, target: target, critical: critical}
+            else:
+              - call: damage
+                with: {target: target, amount: "max(0, 1 + self.strength_mod)"}
         else:
-          - record: missed
-            values: {target: target, weapon: weapon}
+          - if: has(weapon)
+            then:
+              - record: missed
+                values: {target: target, weapon: weapon}
+            else:
+              - record: unarmed_miss
+                values: {target: target}
 
   weapon_hit:
     inputs: {weapon: item, target: entity, critical: boolean}
@@ -434,14 +486,14 @@ features:
 
   martial_training:
     before: strike
-    when: "self == command.actor and 'martial' in args.weapon.tags"
+    when: "self == command.actor and has(args.weapon) and 'martial' in args.weapon.tags"
     resolve:
       - add: args.bonus
         value: self.proficiency
 
   improved_critical:
     before: strike
-    when: "self == command.actor and 'weapon' in args.weapon.tags"
+    when: self == command.actor
     resolve:
       - at_most: args.critical_at
         value: 19

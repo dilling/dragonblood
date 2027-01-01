@@ -4,7 +4,7 @@
 definition: gatehouse
 cases:
   change_weapon:
-    issue: {actor: branna, command: attack, source: iron_blade}
+    issue: {actor: branna, command: greatsword_attack, source: iron_blade}
     answers:
       - {actor: branna, choose: guard}
       - {actor: branna, stow: true}
@@ -24,7 +24,7 @@ cases:
 
   reaction_stops_move:
     given: {branna.hp: 5}
-    issue: {actor: branna, command: attack, source: iron_blade}
+    issue: {actor: branna, command: greatsword_attack, source: iron_blade}
     answers:
       - {actor: branna, choose: guard}
       - {actor: branna, stow: true}
@@ -43,7 +43,7 @@ cases:
     given:
       branna.inspiration: 1
       effects.sap_probe: {feature: sapped, owner: branna, source: guard}
-    issue: {actor: branna, command: attack, source: iron_blade}
+    issue: {actor: branna, command: greatsword_attack, source: iron_blade}
     answers:
       - {actor: branna, choose: guard}
       - {actor: branna, heroic_inspiration: true}
@@ -85,6 +85,20 @@ cases:
     issue: {actor: branna, command: action_surge}
     expect:
       branna: {surge: 0, surge_action: 1, action: 0, bonus_action: 1}
-      enabled: [attack]
+      enabled: [greatsword_attack, unarmed_attack]
       disabled: [magic_probe, action_surge]
       absent: [magic_paid]
+
+  unarmed_while_equipped:
+    issue: {actor: branna, command: unarmed_attack}
+    answers:
+      - {actor: branna, choose: guard}
+      - {actor: branna, stop: true}
+    dice: [10]
+    expect:
+      guard: {hp: 25}
+      branna: {action: 0, main_hand: iron_blade, savage_uses: 1}
+      absent: [weapon_damage_roll, stow_prompt, savage_attacker_prompt]
+    undo:
+      guard: {hp: 30}
+      branna: {action: 1, main_hand: iron_blade}

@@ -2,6 +2,10 @@
 # Runner's turn; sentry has already taken a turn and has a reaction available.
 format: 1
 id: pathfinder
+sheets:
+  character:
+    grants: [step, stride, unarmed_attack]
+
 fields:
   actions: counter
   speed: integer
@@ -11,6 +15,8 @@ fields:
   ac: integer
   strength_mod: integer
   sword_proficiency: integer
+  unarmed_proficiency: integer
+  unarmed_damage: dice
   attacks: counter
   flourish: counter
 
@@ -18,16 +24,16 @@ items:
   greatsword:
     damage: 1d12
     equipped:
-      grants: [strike]
+      grants: [greatsword_attack]
 
 rolls:
-  sword_attack:
-    inputs: {strength: integer, proficiency: integer, prior_attacks: counter}
+  melee_attack:
+    inputs: {strength: integer, proficiency: integer, prior_attacks: counter, agile: boolean}
     dice: d20
     bonuses:
       strength: strength
-      mastery: proficiency
-      multiple_attack_penalty: -5 * min(prior_attacks, 2)
+      proficiency_bonus: proficiency
+      multiple_attack_penalty: "if(agile, -4, -5) * min(prior_attacks, 2)"
 
 commands:
   begin_round:
@@ -51,14 +57,25 @@ commands:
           - set: actor.attacks
             value: 0
 
-  strike:
+  unarmed_attack:
+    label: Strike (Unarmed)
     inputs: {target: entity}
     requires: self == turn and self.actions >= 1
     resolve:
       - spend: self.actions
         amount: 1
-      - call: sword_strike
-        with: {target: target, counts_as: 1, dice_count: 1}
+      - call: strike
+        with: {target: target, unarmed: true, counts_as: 1, dice_count: 1}
+
+  greatsword_attack:
+    label: Strike (Greatsword)
+    inputs: {target: entity}
+    requires: self == turn and self.actions >= 1
+    resolve:
+      - spend: self.actions
+        amount: 1
+      - call: strike
+        with: {target: target, unarmed: false, counts_as: 1, dice_count: 1}
 
   vicious_swing:
     inputs: {target: entity}
@@ -68,20 +85,21 @@ commands:
         amount: 2
       - spend: self.flourish
         amount: 1
-      - call: sword_strike
-        with: {target: target, counts_as: 2, dice_count: 2}
+      - call: strike
+        with: {target: target, unarmed: false, counts_as: 2, dice_count: 2}
 
-  sword_strike:
-    inputs: {target: entity, counts_as: counter, dice_count: counter}
+  strike:
+    inputs: {target: entity, unarmed: boolean, counts_as: counter, dice_count: counter}
     defaults: {circumstance_penalty: 0}
     requires: >
       self.hp > 0 and self != target and target.hp > 0
-      and adjacent(self, target) and has(self.equipped.main_hand)
+      and adjacent(self, target) and (unarmed or has(self.equipped.main_hand))
     resolve:
-      - roll: sword_attack
+      - roll: melee_attack
         with:
           strength: self.strength_mod
-          proficiency: self.sword_proficiency
+          proficiency: "if(unarmed, self.unarmed_proficiency, self.sword_proficiency)"
+          agile: unarmed
           prior_attacks: "if(counts_as == 0, 0, self.attacks)"
         as: hit
       - if: counts_as > 0
@@ -95,7 +113,7 @@ commands:
         values: {target: target, degree: outcome.rank}
       - if: outcome.rank >= 2
         then:
-          - roll: self.equipped.main_hand.damage
+          - roll: "if(unarmed, self.unarmed_damage, self.equipped.main_hand.damage)"
             copies: dice_count
             bonuses: {strength: self.strength_mod}
             as: damage
@@ -158,12 +176,12 @@ features:
     resolve:
       - spend: self.reactions
         amount: 1
-      - call: sword_strike
-        with: {target: event.mover, counts_as: 0, dice_count: 1}
+      - call: strike
+        with: {target: event.mover, unarmed: false, counts_as: 0, dice_count: 1}
 
   sword_specialization:
-    after: sword_strike
-    when: self == command.actor and result.critical
+    after: strike
+    when: self == command.actor and not args.unarmed and result.critical
     optional: Make the target off-guard?
     resolve:
       - attach: off_guard
@@ -171,7 +189,7 @@ features:
         source: self
 
   off_guard:
-    before: sword_strike
+    before: strike
     when: self == args.target
     resolve:
       - at_most: args.circumstance_penalty
@@ -185,15 +203,20 @@ example:
   entities:
     gm: {grants: [begin_round, begin_turn]}
     runner:
+      sheet: character
       position: [1, 0]
-      grants: [step, stride]
+      strength_mod: 2
+      unarmed_proficiency: 7
+      unarmed_damage: 1d4
+      attacks: 0
       actions: 3
       speed: 25
       hp: 65
       ac: 23
     sentry:
+      sheet: character
       position: [0, 0]
-      grants: [step, stride, vicious_swing]
+      grants: [vicious_swing]
       inventory: {gate_blade: greatsword}
       equipped: {main_hand: gate_blade}
       features: [reactive_strike, sword_specialization, recover_flourish]
@@ -202,6 +225,8 @@ example:
       speed: 25
       strength_mod: 4
       sword_proficiency: 11
+      unarmed_proficiency: 9
+      unarmed_damage: 1d4
       actions: 0
       attacks: 2
       flourish: 1
