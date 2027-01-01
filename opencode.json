@@ -4,8 +4,11 @@
     "subagent_depth": 2
   },
   "agents": {
+    "pm": {
+      "model": "openai/gpt-6.2-sol#medium"
+    },
     "designer": {
-      "model": "openai/gpt-6.3-astra#high"
+      "model": "openai/gpt-6.2-sol#high"
     },
     "researcher-quick": {
       "model": "opencode/deepseek-v4.1-flash-free#low"
@@ -14,10 +17,13 @@
       "model": "openai/gpt-6.3-astra#high"
     },
     "builder": {
-      "model": "openai/gpt-6.3-astra#high"
+      "model": "openai/gpt-6.2-sol#high"
+    },
+    "steward": {
+      "model": "openai/gpt-6.2-sol#high"
     },
     "evaluator": {
-      "model": "openai/gpt-6.3-astra#high"
+      "model": "openai/gpt-6.2-sol#high"
     },
     "worker": {
       "model": "opencode/deepseek-v4.1-flash-free#high"

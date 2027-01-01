@@ -1,5 +1,5 @@
 ---
-description: Work through conceptual design with the pinned flagship designer
+description: Work through conceptual design with the configured Designer
 agent: designer
 ---
 

@@ -31,5 +31,6 @@ Its definition is `.opencode/agents/pm.md`.
 
 Use `/design` for conceptual work, `/implement` for bounded implementation,
 `/swarm` for explicit parallel worker runs, and `/evaluate` for a fresh independent
-evaluation. See the harness guide before delegation. Harness setup precedes product
-scoping; consult the live issues for prerequisite acceptance.
+evaluation. Use `/steward` for evidence-led improvements to the harness itself,
+outside the PM/Builder execution chain. See the harness guide before delegation.
+Consult the live issues for current status and acceptance.

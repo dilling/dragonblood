@@ -4,17 +4,18 @@
 
 | Role | Entry point | Model | Responsibility |
 | --- | --- | --- | --- |
-| PM | `/pm` or designer handoff | Current session model; inherits designer model on handoff | Scope agreement, sequencing, tickets, handoffs, acceptance |
-| Designer | `/design` | GPT-6.3 Astra, high | Heavy conceptual design, domain models, architecture, tradeoffs |
+| PM | `/pm` or designer handoff | GPT-6.2 Sol, medium | Scope agreement, sequencing, tickets, handoffs, acceptance |
+| Designer | `/design` | GPT-6.2 Sol, high | Heavy conceptual design, domain models, architecture, tradeoffs |
 | Quick research | Designer's `researcher-quick` subagent | DeepSeek V4.1 Flash, low | Factual lookups and straightforward summaries |
 | Deep research | Designer's `researcher-deep` subagent | GPT-6.3 Astra, high | Difficult comparisons of complex or conflicting sources |
-| Builder | `/implement` or `/swarm` | GPT-6.3 Astra, high | Implementation planning, worker coordination, integration |
+| Builder | `/implement` or `/swarm` | GPT-6.2 Sol, high | Implementation planning, worker coordination, integration |
 | Worker | Builder's `worker` subagent | DeepSeek V4.1 Flash, high | One bounded implementation or test task |
-| Evaluator | `/evaluate` | GPT-6.3 Astra, high | Independent verification of the integrated revision |
+| Evaluator | `/evaluate` | GPT-6.2 Sol, high | Independent verification of the integrated revision |
+| Steward | `/steward` | GPT-6.2 Sol, high | Evidence-led improvement of the harness itself |
 
 Exact model references live in `opencode.json`. No automatic fallback or cost-based
 downgrade is authorized. Model unavailability is a blocker to report.
-The user selected flagship leads and DeepSeek workers during harness setup.
+Builder uses Sol high for direct implementation, coordination, and integration.
 The PM must route consequential conceptual work to the designer, not cheap workers.
 Worker output is implementation evidence, not design authority.
 
@@ -34,6 +35,13 @@ policy that prevents a user from manually choosing a different model.
 `/evaluate` always starts a fresh child session, keeping evaluation separate from
 the session that wrote the implementation. The PM can also launch the configured
 evaluator directly with a complete task contract.
+
+`/steward` selects a separate primary role. It does not join the PM's delegation
+chain or supervise Builder runs. Inspect a real run and its issue handoff first;
+propose a bounded improvement and verification plan before changing routing,
+permissions, agent instructions, commands, or working agreements. The user
+approves the specific harness change. Record observed results and limitations
+on its issue; configuration loading alone does not demonstrate an improvement.
 
 ## Execution path
 
@@ -62,11 +70,14 @@ PM (primary)
 
 Designer (primary)
   → pm (child, coordination only; no further delegation)
+
+Steward (primary)
+  → no children
 ```
 
 The PM may launch only the builder, designer, and evaluator. The builder may
 launch only workers; the designer may launch researchers or the PM. Workers,
-researchers, and the evaluator have subagent permission denied.
+researchers, the evaluator, and the steward have subagent permission denied.
 
 When the user wants to move from design to project management, the primary
 designer can call `pm` without asking the user to run `/pm`. Pass the issue,

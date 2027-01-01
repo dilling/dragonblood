@@ -1,5 +1,5 @@
 ---
-description: Implement an agreed issue with the flagship builder
+description: Implement an agreed issue with the configured Builder
 agent: builder
 ---
 
