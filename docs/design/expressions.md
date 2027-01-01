@@ -68,13 +68,14 @@ whose runtime divisor becomes zero aborts the root without a partial commit.
 ## Worked example: triage
 
 **Worked example.** In [this original ruleset](../decisions/resolution/triage.yaml)
-a medic can spend one supply to restore 1 HP to someone strictly below half
+a medic can spend one supply to restore [the grant's bound amount](entities-and-traits.md#field-types-and-command-inputs)
+(here 1 HP) to someone strictly below half
 their maximum. Zero HP is a valid treatment target here. This is not a ruling
 on death or healing in another game.
 
 ```yaml
 requires: >
-  self.supplies > 0
+  self.supplies > 0 and amount > 0
   and has(patient.hp) and has(patient.max_hp)
   and patient.hp < patient.max_hp / 2
 ```

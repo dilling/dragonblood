@@ -16,7 +16,7 @@ not a path to host code.
 seal_leak:
   label: Seal leak
   inputs: {tank: entity}
-  requires: tank.pressure > 0
+  requires: has(tank.pressure) and tank.pressure > 0
   resolve:
     - roll: d100
       as: test

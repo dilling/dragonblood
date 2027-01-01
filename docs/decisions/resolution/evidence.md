@@ -86,6 +86,19 @@ keeps the shared command as the decision point but lets several rules interpret
 the same circumstance independently, even if nothing is spent. This
 extends the offer design, not the current native trial.
 
+### Schema comparison
+
+The [Rust resource records](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/character.rs#L334-L351)
+combine balances with game policy such as defaults and reset behavior. The
+[field proposal](../../design/entities-and-traits.md#field-types-and-command-inputs)
+separates the stored type from those policies. Compare [Triage](triage.yaml)
+and [Station](percentile.yaml): a missing balance on the actor may break a
+grant while a missing field on a candidate can be an expected exclusion.
+The original Station predicate read pressure without guarding heterogeneous
+candidates. Requiring an explicit guard preserves the distinction between
+an absent field and an empty tank. Typed grant arguments also let the same
+command take different values without adding stored fields to actors.
+
 ### Expression compatibility
 
 Static inspection, 2027-01-01. In the old [Rust evaluator](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/expression.rs#L548-L667),

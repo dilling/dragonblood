@@ -7,23 +7,29 @@ fields:
   max_hp: counter
   supplies: counter
 
+traits:
+  medic:
+    grants:
+      - command: treat
+        with: {amount: 1}
+
 commands:
   treat:
     label: Treat patient
-    inputs: {patient: entity}
+    inputs: {patient: entity, amount: counter}
     requires: >
-      self.supplies > 0
+      self.supplies > 0 and amount > 0
       and has(patient.hp) and has(patient.max_hp)
       and patient.hp < patient.max_hp / 2
     resolve:
       - spend: self.supplies
         amount: 1
       - set: patient.hp
-        value: patient.hp + 1
+        value: min(patient.max_hp, patient.hp + amount)
 
 example:
   entities:
-    medic: {supplies: 2, grants: [treat]}
+    medic: {traits: [medic], supplies: 2}
     ash: {hp: 0, max_hp: 5}
     birch: {hp: 2, max_hp: 5}
     cedar: {hp: 2, max_hp: 4}
