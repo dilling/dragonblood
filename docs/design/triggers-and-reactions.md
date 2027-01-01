@@ -36,8 +36,19 @@ Decline spends nothing. Acceptance uses the guard's weapon, bonuses and resource
 then restores the caller's context. The movement root retains the entire reaction.
 New attachments cannot join a phase already in progress.
 
-**Checks.** Remove the guard's feature: no offer, unchanged Move definition.
-Move the feature to another eligible defender: the new owner receives the choice.
+## Agreed verification: transfer the defender feature
+
+[User decision](https://github.com/dilling/dragonblood/issues/10#issuecomment-8273086167).
+Run separate YAML variants with the same Move definition and route. Remove
+the guard's feature: no offer. Give it instead to another eligible defender:
+the new owner receives the choice and pays on acceptance, not the guard or mover.
+Use distinguishable bonuses or resources to expose an incorrect actor binding.
+Both ordinary Attack and the reaction must [delegate](commands.md) to the
+same Strike definition. Verify its identity, not merely equal damage.
+Direct issuance without a grant fails without spending or publishing facts.
+The variants require no live definition editing.
+
+**Additional proposed checks.**
 Rename an observed event without changing its subscribers: reject the definition.
 Replay the facts: no reaction fires a second time.
 
