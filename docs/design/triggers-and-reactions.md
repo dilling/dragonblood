@@ -64,7 +64,7 @@ in the working state, **not just commands enabled for ordinary turn use**.
 Apply the filter and check the selected attack's own legality against the mover
 at the origin. Skip empty offers. Return distinct handles for distinct sources.
 
-`payment: opportunity` stands for a ruleset-defined alternative accepted by
+`payment: opportunity` stands for a [ruleset-defined payment branch](commands.md#paying-for-the-same-attack-in-different-circumstances) accepted by
 these attacks. It permits one off-turn attempt against this mover, spends one
 reaction on commitment even on a miss, and neither spends nor creates Action
 or Extra Attack credit. It does not waive unrelated prerequisites or costs.

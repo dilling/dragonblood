@@ -84,6 +84,76 @@ even when discovery could not predict a dynamic prerequisite. See [resolution](r
 **Open.** Presentation of several grants with indistinguishable labels and different
 sources. Source identity cannot be discarded to resolve that ambiguity.
 
+## Paying for the same attack in different circumstances
+
+**Proposal.** Decide how an attack is funded at the shared `attack` command,
+not by searching the execution tree for spends. In [Gatehouse](../decisions/resolution/encounter.yaml)
+the named attacks already converge there. `strike` resolves the attempt. It
+does not decide whether the actor was entitled to make one.
+
+Factor the existing turn check and payment sequence into `pay_turn_attack`.
+Keep its priority (follow-up, Surge, ordinary Action) and create follow-up
+credit only when starting a qualifying Attack action. The alternative below
+uses the same command primitives. This is a sketch of the relevant branches,
+not a replacement fixture.
+
+```yaml
+attack:
+  requires: self.hp > 0 and adjacent(self, target)
+  resolve:
+    - if: "payment == 'opportunity'"
+      then:
+        - call: pay_reaction
+      else:
+        - call: pay_turn_attack
+          with: {extra: extra}
+    - call: strike
+      with: {target: target, weapon: weapon}
+
+pay_reaction:
+  requires: self.reactions > 0
+  resolve:
+    - spend: self.reactions
+      amount: 1
+```
+
+Shown for an armed attack. Retain source and target checks; unarmed omits
+`weapon`. Resolve target choice before payment. The ordinary turn restriction
+belongs to `pay_turn_attack`, not the wrapper or the shared legality check.
+Keep `extra` as the feature-adjusted default on `attack`. No reaction can
+generate or consume that credit. A miss still costs the selected payment.
+
+**The new part is a trusted binding, not a cost override.** In this example
+`payment` is closed to `turn` (ordinary entry) and `opportunity` (only via
+the [offer](triggers-and-reactions.md#choosing-an-attack-for-a-reaction)).
+Reject unknown modes before branching. Never accept a caller-supplied mode,
+command name to execute, or cost list. The selected grant keeps its bound
+source and dice. A wrapper must explicitly pass the offer's mode and fixed
+target to one shared attack. No ambient reaction flag flows to later calls,
+triggered attacks or another actor. Incompatible grants are not candidates.
+
+| Case | What must happen |
+|---|---|
+| Hypothetical charged blade costs one charge per attempt | Put the charge outside the funding branch. A reaction still needs a charge. With none, exclude the blade but retain a legal unarmed choice. |
+| A special grant permits an attempt without an Action | Its explicitly authorized branch can omit a spend. It does not erase the blade charge. A truly costless command needs no payment branch at all. |
+| [Fireball](../decisions/resolution/magic.yaml) | An alternative to spending the Action would not waive either the spell slot or per-turn slot allowance. Waiving either needs its own explicit rule. |
+| [Vicious Swing](../decisions/resolution/pathfinder.yaml) | Sharing `strike` does not opt this two-action, one-flourish activity into an offer for a single Strike. Do not discover attacks by walking descendants. |
+
+**Discovery and failure.** Check the selected branch and common requirements
+against the same working state. For known costs on the same balance, check
+their combined demand before drawing. Never execute arbitrary effects to
+populate a menu. If a later choice determines a cost, surface the unresolved
+condition. Revalidate before commitment; failed payment cannot leave a partial
+debit. A declined offer spends nothing. Trace which branch ran; replay the
+concrete debits, not the branch. Undoing Move restores the reaction and any
+charge together.
+
+**Open.** How to express the protected binding concisely across wrappers.
+An alternative is to bind several labeled grants directly to `attack`, so
+there is no wrapper to forward through. Prefer explicit forwarding while
+testing whether separate command identities are needed by other features.
+Neither approach needs a general resource substitution algorithm.
+
 ## Can a caller use what it discovers?
 
 **[Agreed direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273653605).** A catalog should let a generic caller
