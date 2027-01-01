@@ -52,6 +52,30 @@ on its issue; configuration loading alone does not demonstrate an improvement.
 5. A fresh evaluator checks that revision against the acceptance criteria.
 6. PM reconciles evidence and records user acceptance where required.
 
+### Composition evidence and user demonstration
+
+These requirements apply to slash commands and direct agent handoffs alike.
+Passing separate regression suites does not prove that two behaviors work
+[together](https://github.com/dilling/dragonblood/issues/29#issuecomment-8274143344).
+
+1. **PM:** When extending an existing subsystem, name the existing behavior,
+   the extension and their agreed interaction in the handoff. If unclear,
+   resolve it with the Designer and user before dispatch. Do not invent scope.
+2. **Builder:** At the integrated commit, provide one reproducible scenario
+   exercising both behaviors together and a negative control that detects a
+   missing or bypassed connection even when separate regressions pass. Record
+   the revision, reproduction steps, observations and control result.
+3. **Evaluator:** Independently reproduce both on that revision. Report
+   composition separately from regression: **PASS** for verified interaction
+   and a discriminating control; **FAIL** for a reproduced break, even with
+   green regressions; **INCOMPLETE** for missing or inconclusive proof. Use
+   **NOT APPLICABLE** only with a reason why no interaction is in scope.
+4. **PM:** Do not present a failed or incomplete interaction as ready for
+   acceptance. For every product deliverable, present a human-readable
+   demonstration from the verified revision: starting conditions, user
+   choices, observed results and limitations. Link the evidence, but make
+   the outcome understandable without reading code or running tests.
+
 Read-only research may run concurrently. Concurrent code changes require separate
 worktrees. Default ordinary implementation remains one active task. `/swarm` is an
 explicit request for a bounded parallel run, not an always-on agent organization.
