@@ -47,10 +47,22 @@ rechecks current game rules. Reject corrupt sequences, missing required content
 and unsupported fact versions rather than inventing replacements. A receipt may
 group rolls or changes for display; grouped lists alone lose interleaving.
 
-**Verification.** Delete every derived projection and snapshot. Apply the initial
+## Agreed verification: reconstruct each command boundary
+
+[User decision](https://github.com/dilling/dragonblood/issues/10#issuecomment-8273086167).
+Discard every derived projection and snapshot. Apply the initial
 state plus ordered facts to each complete boundary. Compare positions, values,
-active instances, definitions, derived catalogs and recorded choices with live
-resolution. A checkpoint swap alone cannot pass this test.
+recorded choices and any applicable instances, definitions and derived catalogs
+with live resolution. A checkpoint swap alone cannot pass this test. The test
+may run in memory. Snapshots remain valid accelerators outside this proof.
+
+For separately issued Attack → Move → Attack, compare the initial state and
+each completed prefix. Within Move, verify the order across kinds of fact:
+choice before reaction payment and rolls, damage before any exit crossing.
+Decline spends no reaction. Incapacitation leaves no exit or follow-up attack.
+Undo and redo cross Move as one unit. Fail a request after a staged spend:
+neither the committed facts nor projected state change, and redo remains available.
+This check fixes observable ordering, not the example's event names or encoding.
 
 **Open.** Which explanations deserve permanent facts rather than optional traces,
 and how to evolve the fact encoding without changing prior meaning.
