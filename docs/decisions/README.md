@@ -5,6 +5,7 @@ sources explain why the design has its shape. They are not a task list.
 
 | User direction | Consequence |
 |---|---|
+| [Preserve capability coverage, not Rust structure](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273653605) | Revisit the [audit](resolution/evidence.md#what-survives-the-restart) when a subsystem changes. A caller must be able to discover and use commands without private ruleset knowledge. The [worked example](../design/commands.md#discovery-round-trip) is proposed, not an approved API. |
 | [Commands → events and write-ahead history](https://github.com/dilling/dragonblood/issues/1#issuecomment-8266564115) · [undo unit](https://github.com/dilling/dragonblood/issues/1#issuecomment-8269704924) | Reconstruct from resolved facts; group all consequences under the issued command. |
 | [Editable per-game definitions](https://github.com/dilling/dragonblood/issues/1#issuecomment-8266740784) · [live item references](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270120877) | An edit may change schemas and future behavior without rewriting earlier results. |
 | [GM authority](https://github.com/dilling/dragonblood/issues/1#issuecomment-8269510182) · [shared actors](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270380977) · [one command catalog](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270312590) | Separate host access, direct grants and ruleset delegation. |

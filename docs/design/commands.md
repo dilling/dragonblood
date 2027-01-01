@@ -48,13 +48,13 @@ sources. Source identity cannot be discarded to resolve that ambiguity.
 
 ## Can a caller use what it discovers?
 
-**Proposal, not an API commitment.** A catalog should let a generic caller
+**[Agreed direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273653605).** A catalog should let a generic caller
 construct a request without reading the YAML, inspecting private entity state
 or maintaining a parallel table of command names and argument conventions.
 The [Rust comparison](../decisions/resolution/evidence.md#capability-audit)
 shows why a command name and type alone are insufficient.
 
-For each unbound input distinguish its **type**, a way to **find values**, and
+**Proposed contract.** For each unbound input distinguish its **type**, a way to **find values**, and
 whether those values are **currently legal**. A visible entity is not necessarily
 a legal target. A finite equipment choice can supply exact candidate references;
 a route may require a board query and validation instead of an enumeration.
@@ -97,3 +97,49 @@ and bound identities, not freshness tokens. See [history](state-and-history.md).
 **Open.** Inline choices versus a separate query, dependent inputs, permission
 filtering and how to distinguish two copies with the same visible label. The
 host may render a menu or agent tool but must not become the rules interpreter.
+
+## Discovery round trip
+
+**Proposed native demonstration.** One public consumer, two independent games.
+See [test data and expected observations](../decisions/resolution/discovery-cases.yaml).
+This exercises one slot and finite choices. It does not require a full expression
+language, a browser, an agent, a durable store or a complete character builder.
+
+1. **Discover.** Given the selected actor, obtain a revision and that actor's
+   grants. Each grant has an actor-scoped handle, label, source identity, named
+   unbound inputs with types, and any known blocking reason. A source may be
+   displayed but cannot be resubmitted as a bound argument. A hand occupied by
+   a weapon disables Equip; an empty hand disables Stow. An absent weapon
+   grant is different from a disabled intrinsic grant.
+2. **Select.** For this trial return finite, labeled eligible references for
+   each required input, inline or through a public query at the same revision.
+   `item` selects a particular owned copy; `entity` selects a valid subject.
+   An empty required set prevents issuance. Selection uses the returned reference,
+   never the label or list index. No hidden information in these test games.
+3. **Issue.** Submit the actor, observed revision, selected grant and only
+   the requested typed arguments. Recheck freshness, actor, source, ownership,
+   bindings, names, types, candidates, prerequisites and costs against current
+   state. A catalog is not authorization. Reject mismatches before a draw, spend
+   or committed fact. Preserve the existing redo path on rejection.
+4. **Observe.** Record equipment changes by stable instance and slot, not by
+   current inventory order. After each issuance, undo and redo, discover again.
+   Given the same definition and initial identities, replay each committed prefix
+   and derive the same capabilities, sources, available values and disabled
+   reasons. No new draws or copied catalog snapshots. Compare semantic identity,
+   not revision numbers, presentation order or ephemeral request handles.
+
+**Test boundary.** The harness loads YAML, supplies controlled draws and plays
+the user by selecting displayed options. It may know expected results. The
+request builder can use only public discovery responses and those selections:
+no parsing YAML, private state, switch on command names or assumption of a
+`target` field. Have the harness rename both the maintenance command and its
+argument in a second load. The same consumer must construct the new request.
+Dispatching to a separate weapon-specific API or using a fallback positional
+target fails this check even if the HP assertions pass.
+
+**Distinguish stale from unauthorized.** Test an obsolete revision with the
+original sword restored, then test an invalid source at the *current* revision.
+Otherwise one freshness check can mask missing authority checks. In another
+run give the guard an identical sword. Branna may not select that copy or
+invoke the guard's grant. Submit an extra `weapon` input, a missing target,
+a wrong type and an unknown reference separately. None advances history.

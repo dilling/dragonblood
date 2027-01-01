@@ -48,6 +48,28 @@ matter; this is not a parity audit of the old web app, server or agent stack.
 | [Movement](https://github.com/dilling/dragonblood/blob/b6dd34e/packages/engine/grid.blood#L50-L112) | A transferable exit feature and synchronous callback. Multiple eligible offers are explicitly rejected. | [Reactions](../../design/triggers-and-reactions.md) extend beyond crossing. A real pause must allow an answer to change subsequent work. Old [interruptible execution](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/game_engine.rs#L442-L605) had responder checks but computed resolution before presenting roll requests. Do not confuse delayed reveal with branching execution. |
 | [History](https://github.com/dilling/dragonblood/blob/b6dd34e/packages/engine/history.blood#L1-L144) | Ordered per-root batches, fresh projection and in-memory undo/redo. Only field changes and crossings mutate the projection. Calls, choices and rolls remain observations. | Retain this proof as new state kinds arrive. [Recovery](../../design/state-and-history.md) across process loss, pending input and [definition edits](../../design/definition-editing.md) is broader. Old [event replay](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/projection.rs#L8-L31) alone doesn't establish those properties either. |
 
+### What survives the restart
+
+[User direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273653605):
+account for significant old behavior when designing its counterpart. These are
+design dispositions, **not implementation status**. Preserve the useful outcome
+even when replacing its mechanism. An open question is not a decision to drop
+the capability. Keep the sources above and amend the corresponding topic when
+an answer changes; do not create a parallel delivery plan here.
+
+| Capability | Disposition and test of intent |
+|---|---|
+| Role-specific tools, argument validation, stale requests | **Preserve** actor-scoped discovery and revalidation; **replace** adapter-side inference with [public input discovery](../../design/commands.md#discovery-round-trip). A consumer can select an owned copy without reading the sheet. |
+| Attack wrappers, movement actions and item-bound moves | **Preserve** delegation and source attribution; **replace** parallel internal definitions with [one catalog](../../design/commands.md). Another owner's identical weapon grants no authority. |
+| Conditional grants, formulas and resource refresh | **Replace** implicit template merging and special reset paths with [traits](../../design/entities-and-traits.md), derived values and explicit rule effects. A higher cap alone does not refill a balance. General overflow policy remains **open**. |
+| Inventory quantity, consumable use, slots and passive bonuses | **Preserve** ownership distinct from equipment. Stack identity, consumption and overlapping bonuses remain **open**; see [item lifetimes](../../design/items-and-equipment.md#beyond-a-weapon-swap). |
+| Turn order, participant changes, combat start/stop, status and recovery | **Exclude** fixed combat, side and health conventions from the generic core, not from games. Lifecycle and ordering examples remain **open**; see [ruleset boundaries](../../design/rulesets.md#lifecycle-questions). |
+| Scene membership, signed coordinates and map transitions | **Open** beyond the square grid. Compare same coordinates on different maps before assuming one global position space. |
+| Command labels, delegated policy and global assertions | **Preserve** enforcement on delegated work. Implicit inheritance versus explicit context is **open**; [test a nested exception](../../design/rulesets.md#lifecycle-questions). |
+| Roll labels, source bonuses, interrupts and modifier cleanup | **Replace** precomputed reveal with [resumable decisions](../../design/state-and-history.md) where an answer changes subsequent execution. Preserve roll attribution and [independent effect lifetimes](../../design/effects-and-modifiers.md). |
+| Summaries, errors, event origins and rule explanations | **Preserve** the ability to explain results separately from replay. Trace retention and audience filtering remain **open**; see [explanation boundaries](../../design/events.md#explaining-an-outcome). |
+| Projected state, revisions and history | **Preserve** replay and freshness checks. **Exclude** silent acceptance of incompatible facts; [recovery](../../design/state-and-history.md) must not invent a state. Storage and encoding remain **open**. |
+
 ### Tests that distinguish designs
 
 These are probes, not a proposed release checklist. A negative result identifies

@@ -19,6 +19,26 @@ not prescribed. A later change may supersede a fact but cannot rewrite it.
 | Definition activation | Resulting definition identity and retrievable immutable content, plus concrete state migrations. |
 | Ruleset observation | Name and resolved values. A `missed` fact can trigger Graze during resolution; replay does not trigger it again. |
 
+## Explaining an outcome
+
+**Proposed.** A fact answers *what changed*. A trace answers *why this
+invocation produced that fact*. A summary is a presentation of permitted
+information, not another authority. The [old trace and its consumers](../decisions/resolution/evidence.md#capability-audit)
+could distinguish individual invocations even when they used the same command.
+
+Example: two strikes by the same actor against the same target roll 10. One
+has +4 strength and +3 training; the other has only +4. Against 15, explain
+why the first hit and the second missed. Correlate each fact with its invocation,
+parent, grant or feature source, evaluated contributions and outcome. A command
+name or a single aggregate bonus cannot distinguish the causes. Never reconstruct
+the explanation by evaluating today's definition against yesterday's state.
+
+A rejected request may have a diagnostic without a committed gameplay fact.
+Removing optional explanation data must not change replay. If details were
+not retained or cannot be disclosed, report that limit rather than guessing.
+**Open:** minimum retained attribution, authored summaries, visibility of hidden
+modifiers and what is available after reload.
+
 ## Example: the exit that never happened
 
 Suppose Branna has 5 HP, 30 movement and a guard has one reaction. The first

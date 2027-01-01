@@ -22,8 +22,9 @@ an inventory of working code nor a request to implement every example. Start wit
 
 The [Rust capability audit](../decisions/resolution/evidence.md#capability-audit)
 distinguishes working native behavior, design coverage and unresolved gaps.
-See [discovery from a caller's perspective](commands.md#can-a-caller-use-what-it-discovers)
-for a concrete example of a gap a successful combat test can miss.
+See [what survives the restart](../decisions/resolution/evidence.md#what-survives-the-restart)
+and the [discovery round trip](commands.md#discovery-round-trip) for a concrete
+example of a gap a successful combat test can miss.
 
 **Agreed** identifies user decisions or directions, with links to their sources.
 **Proposed** identifies a concrete way to realize them, including all example syntax,
@@ -46,6 +47,8 @@ when a decision changes; preserve the reason and the superseded decision's sourc
 * [Courtyard](../decisions/resolution/magic.yaml): Bless and Fireball. Compare the
   [Pathfinder ruleset](../decisions/resolution/pathfinder.yaml) for different costs,
   movement triggers, saving throws and degrees of success.
+* [Equipment and a maintenance valve](../decisions/resolution/discovery-cases.yaml):
+  two proposed consumer tests, not another definition language.
 
 These files are design examples. The [native test fixture](../../packages/ruleset/gatehouse.yaml)
 is a separate, reduced dialect. Its capabilities do not define the design.
