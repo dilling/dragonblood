@@ -60,7 +60,7 @@ priv fn ExitOffer.matches(trigger: ExitOffer, owner: Entity, crossing: Crossing)
 /// Issue one route command, supplying destinations (not the starting square).
 /// The synchronous choice handler sees the eligible offer before its crossing.
 /// If the mover no longer meets the command requirements, completed work stands.
-/// On error the game is untouched; a notification already sent cannot be undone.
+/// On error the game and its history are untouched; a choice callback cannot be undone.
 pub fn Game.issue_route(mut game: Game, actor: str, command: str, route: [Square],
                         draws: [u64], choose: Offer -> bool) -> Receipt fails { Error } {
     let mover = check_actor(game, actor, command)?
@@ -94,6 +94,6 @@ pub fn Game.issue_route(mut game: Game, actor: str, command: str, route: [Square
         receipt.crossings.push(move crossing)
         origin = destination
     }
-    game.entities = move staged
+    commit_issue(mut game, move staged, receipt)
     receipt
 }

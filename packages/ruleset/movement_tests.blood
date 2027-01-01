@@ -67,15 +67,28 @@ test "Gatehouse Attack Move Attack are separate issues when the guard declines" 
     }
 }
 
-test "Gatehouse accepts the reaction inside Move and continues before issuing a follow-up" {
+test "Gatehouse undoes and redoes Attack Move with reaction Attack as three commands" {
     provide { std.sys.Host } {
         let game = engine.load(read_gatehouse()?)?
+        let start = gatehouse_state(game)?
+        assert start == INITIAL_STATE
+
         let attack = game.issue("branna", "attack", "guard", [8, 5])?
-        assert attack.rolls.len() == 2
+        assert attack.rolls == [
+            engine.Roll { label: "hit", sides: 20, face: 8, bonus: 7, total: 15 },
+            engine.Roll { label: "damage", sides: 8, face: 5, bonus: 4, total: 9 },
+        ]
+        assert attack.crossings.is_empty() && attack.choices.is_empty()
+        let after_first = gatehouse_state(game)?
+        assert after_first == GUARD_ATTACKED_STATE
+
+        let offered: u64 = 0
         let moved = game.issue_route("branna", "move", [INSIDE, EXIT, END], [13, 5]) { offer =>
             assert offer == exit_offer()
+            offered += 1
             true
         }?
+        assert offered == 1
         assert moved.choices == [engine.Choice { offer: exit_offer(), accepted: true }]
         assert moved.rolls == [
             engine.Roll { label: "hit", sides: 20, face: 13, bonus: 4, total: 17 },
@@ -92,16 +105,39 @@ test "Gatehouse accepts the reaction inside Move and continues before issuing a 
             first_crossing(), exit_offer().crossing,
             engine.Crossing { mover: "branna", origin: EXIT, destination: END },
         ]
-        assert game.position("branna")? == END
-        assert game.field("branna", "hp")? == 42
-        assert game.field("branna", "movement")? == 15
-        assert game.field("guard", "reactions")? == 0
-        assert game.field("branna", "attacks")? == 1
+        let after_move = gatehouse_state(game)?
+        assert after_move == MOVED_STATE
+
         let follow_up = game.issue("branna", "attack", "scout", [6, 4])?
-        assert follow_up.rolls[0].total == 13 && follow_up.rolls[1].total == 8
-        assert follow_up.choices.is_empty()
-        assert game.field("scout", "hp")? == 4
-        assert game.field("branna", "attacks")? == 0
+        assert follow_up.rolls == [
+            engine.Roll { label: "hit", sides: 20, face: 6, bonus: 7, total: 13 },
+            engine.Roll { label: "damage", sides: 8, face: 4, bonus: 4, total: 8 },
+        ]
+        assert follow_up.crossings.is_empty() && follow_up.choices.is_empty()
+        let after_last = gatehouse_state(game)?
+        assert after_last == GatehouseState {
+            position: END, branna_hp: 42, guard_hp: 21, scout_hp: 4, movement: 15, attacks: 0, reactions: 0,
+        }
+
+        assert game.undo() == .Some(follow_up.clone())
+        assert gatehouse_state(game)? == after_move
+        assert game.undo() == .Some(moved.clone())
+        assert gatehouse_state(game)? == after_first
+        assert game.undo() == .Some(attack.clone())
+        assert gatehouse_state(game)? == start
+        assert game.undo().is_none()
+        assert gatehouse_state(game)? == start
+
+        // Redo takes no draws or chooser and returns all original, ordered facts.
+        assert game.redo() == .Some(attack)
+        assert gatehouse_state(game)? == after_first
+        assert game.redo() == .Some(moved)
+        assert gatehouse_state(game)? == after_move
+        assert game.redo() == .Some(follow_up)
+        assert gatehouse_state(game)? == after_last
+        assert game.redo().is_none()
+        assert gatehouse_state(game)? == after_last
+        assert offered == 1
     }
 }
 

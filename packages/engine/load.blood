@@ -192,5 +192,5 @@ pub fn load(source: str) -> Game fails { Error } {
         let fields = child(doc, actors, 2 * i + 1)?
         entities.push(parse_entity(doc, id, fields, commands)?)
     }
-    Game { entities, commands }
+    Game { entities, commands, past: [], future: [] }
 }

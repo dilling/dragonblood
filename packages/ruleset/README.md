@@ -1,7 +1,7 @@
 # Reduced Gatehouse ruleset
 
 [`gatehouse.yaml`](gatehouse.yaml) runs Attack → Move → Attack as three separate
-issues. The optional guard reaction resolves within Move. This package owns
+commands. The optional guard reaction resolves within Move. This package owns
 the definition and behavioral tests; it is not a full ruleset or an
 implementation of the Draft 10 schema.
 
@@ -21,6 +21,21 @@ returns `true` to accept or `false` to decline. An accepted offer resolves
 before the crossing is applied or charged. If it makes the mover unable to
 continue, Move succeeds with only the completed prefix and the reaction.
 An error leaves the game untouched, but cannot undo a callback already made.
+
+## Command history
+
+Each successful `issue` or `issue_route` creates one history step. `game.undo()`
+restores the state before the last applied command. `game.redo()` restores
+the next recorded result without re-running rules, requesting choices, or
+taking new die rolls. Both return `Option<engine.Receipt>` with the original
+forward receipt, not an inverse receipt. At either end, the unavailable
+operation returns `.None` and leaves the game unchanged.
+
+A Move is one step: all completed crossings, movement costs, and the nested
+reaction are restored together. A failed issue leaves both undo and redo
+unchanged; a new successful issue after undo discards the redo path. History
+belongs to this in-memory game only. Loading YAML starts a fresh game with
+no history; there is no persistence or rewind within a command.
 
 ## Supported syntax for this slice
 
@@ -58,7 +73,7 @@ An error leaves the game untouched, but cannot undo a callback already made.
 
 Duplicate YAML keys, anchors, tags, and aliases are not supported. This slice
 does not define traits, critical hits, turns, competing reactions, durable
-prompts, or history.
+prompts, or live definition edits.
 
 ## Run the demonstration
 
@@ -68,7 +83,25 @@ From the repository root with the [pinned Blood toolchain](../../README.md#nativ
 (cd packages/ruleset && BLOOD_NO_VERDICT_CACHE=1 blood test --engine native .)
 ```
 
-Expected: `ok listed=0 picked=9 executed=9 passed=9 failed=0 skipped=0 refused=0`.
+Expected: `ok listed=0 picked=11 executed=11 passed=11 failed=0 skipped=0 refused=0`.
+
+To run just the three-command undo/redo demonstration:
+
+```sh
+(cd packages/ruleset && BLOOD_NO_VERDICT_CACHE=1 blood test --engine native . -k 'Gatehouse undoes and redoes')
+```
+
+Expected: `ok listed=0 picked=1 executed=1 passed=1 failed=0 skipped=0 refused=0`.
+The demonstration asserts these states on issue, through three undos (bottom
+to top), and through three redos (top to bottom), and checks that redo returns
+the original ordered rolls, field changes, crossings, and choices.
+
+| Checkpoint | Branna's square | HP (Branna / guard / scout) | Movement | Attacks | Guard reactions |
+| --- | --- | --- | ---: | ---: | ---: |
+| Start | `[1,0]` | `49 / 30 / 12` | 30 | 2 | 1 |
+| Attack guard | `[1,0]` | `49 / 21 / 12` | 30 | 1 | 1 |
+| Move, guard accepts | `[3,1]` | `42 / 21 / 12` | 15 | 1 | 0 |
+| Attack scout | `[3,1]` | `42 / 21 / 4` | 15 | 0 | 0 |
 
 The tests verify the guard takes 9 damage on the first Attack. The route
 `[1,0] → [1,1] → [2,1] → [3,1]` costs 5 movement per completed crossing.

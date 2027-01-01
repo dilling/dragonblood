@@ -1,0 +1,35 @@
+namespace engine
+
+// An entry pairs a command's original receipt with the state on the other side
+// of its boundary: before the command on the past stack, after it on the future stack.
+priv struct Checkpoint {
+    entities: Vec<Entity>,
+    receipt: Receipt,
+}
+
+priv fn commit_issue(mut game: Game, move staged: Vec<Entity>, receipt: Receipt) {
+    let before = std.mem.replace(mut game.entities, move staged)
+    game.past.push(Checkpoint { entities: before, receipt: receipt.clone() })
+    game.future.clear()
+}
+
+priv fn restore_checkpoint(mut entities: Vec<Entity>, mut from: Vec<Checkpoint>,
+                           mut to: Vec<Checkpoint>) -> Option<Receipt> {
+    let .Some(entry) = from.try_pop() else { return .None }
+    let receipt = entry.receipt.clone()
+    let replaced = std.mem.replace(mut entities, move entry.entities)
+    to.push(Checkpoint { entities: replaced, receipt: move entry.receipt })
+    .Some(receipt)
+}
+
+/// Undo the last applied command as a unit, returning its original forward receipt.
+/// At the start of history, return None without changing the game.
+pub fn Game.undo(mut game: Game) -> Option<Receipt> {
+    restore_checkpoint(mut game.entities, mut game.past, mut game.future)
+}
+
+/// Restore the next recorded outcome without resolving rules, drawing dice or asking for choices.
+/// Return its original receipt, or None if there is no command to redo.
+pub fn Game.redo(mut game: Game) -> Option<Receipt> {
+    restore_checkpoint(mut game.entities, mut game.future, mut game.past)
+}
