@@ -36,7 +36,7 @@ The graph should show `ruleset` → `engine` as a test dependency and `engine`
 → `yaml` as a library dependency, with no engine dependency on `ruleset`.
 The `dylib` build checks native code generation (expect a Mach-O arm64 library);
 it is not a C API or an input to the test. Blood compiles the test against the
-[engine package](packages/engine) directly. Expect `executed=3 passed=3 failed=0`
+[engine package](packages/engine) directly. Expect `executed=9 passed=9 failed=0`
 for the package boundary smoke test and the Gatehouse tests. See the
 [reduced Gatehouse fixture and supported syntax](packages/ruleset/README.md).
 
