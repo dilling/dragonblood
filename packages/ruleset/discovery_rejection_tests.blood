@@ -1,0 +1,229 @@
+namespace ruleset
+
+priv fn rejected(mut game: engine.Game, request: engine.Request) -> engine.Error fails { engine.Error } {
+    let before = game.projection()
+    let prefix = game.committed()
+    let revision = game.discover(request.actor)?.revision
+    let draws: u64 = 0
+    let result = try game.submit(request) { _ =>
+        draws += 1
+        1
+    }
+    assert draws == 0
+    assert game.projection() == before
+    assert game.committed() == prefix
+    assert game.discover(request.actor)?.revision == revision
+    let .Err(error) = result else { fail .Invalid("unexpected successful request") }
+    error
+}
+
+test "discovery rejects stale revision with original sword restored" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_discovery("discovery-equipment.yaml")?)?
+        let original = draft(game.discover("branna")?, "Greatsword Attack", "Guard")?
+        let start = game.projection()
+        let _ = play(mut game, "branna", "Stow", "", 0, 0)?
+        let _ = play(mut game, "branna", "Equip", "Greatsword", 0, 0)?
+        let future = play(mut game, "branna", "Stow", "", 0, 0)?
+        assert game.undo() == .Some(future.clone())
+        let fresh = draft(game.discover("branna")?, "Greatsword Attack", "Guard")?
+        assert start == game.projection() && original.grant == fresh.grant
+        assert original.revision != fresh.revision
+        assert rejected(mut game, original)? is .StaleRevision
+        assert game.redo() == .Some(future)
+    }
+}
+
+test "discovery rejects current unequipped and replaced source" {
+    provide { std.sys.Host } {
+        let source = read_discovery("discovery-equipment.yaml")?
+        let game = engine.load(source.replace("[greatsword, flail]", "[greatsword, flail, greatsword]"))?
+        let old = draft(game.discover("branna")?, "Greatsword Attack", "Guard")?
+        let .Some(first) = hand(game, "branna")? else { fail engine.Error.NotGranted }
+        let _ = play(mut game, "branna", "Stow", "", 0, 0)?
+        let empty = game.discover("branna")?
+        let .Some(equip) = displayed(empty.grants, "Equip") else { fail engine.Error.NotGranted }
+        // The user/observer chooses the second copy among identical labels by
+        // reference. The shared consumer doesn't distinguish the two swords.
+        let proposal = discovery_request(empty, equip.handle) { input =>
+            for option in input.candidates {
+                if option.label == "Greatsword" && option.reference != .Item(first.clone()) {
+                    return option.reference.clone()
+                }
+            }
+            assert false
+            .Item("")
+        }
+        let rebound = game.submit(proposal) { _ =>
+            assert false
+            0
+        }?
+        let .Some(second) = hand(game, "branna")? else { fail engine.Error.NotGranted }
+        assert first != second
+        assert game.undo() == .Some(rebound.clone())
+        let absent = game.discover("branna")?
+        assert displayed(absent.grants, "Greatsword Attack").is_none()
+        old.revision = absent.revision
+        assert rejected(mut game, old)? is .NotGranted
+        assert game.redo() == .Some(rebound)
+
+        let future = play(mut game, "branna", "Stow", "", 0, 0)?
+        assert game.undo() == .Some(future.clone())
+        let current = game.discover("branna")?
+        let present = draft(current, "Greatsword Attack", "Guard")?
+        assert old.grant != present.grant
+        old.revision = present.revision
+        assert rejected(mut game, old)? is .NotGranted
+        // The replacement copy's current grant binds that copy, not the first
+        // owned copy of the definition, or the other actor's identical sword.
+        assert game.redo() == .Some(future.clone())
+        assert game.undo() == .Some(future)
+        let hit = play(mut game, "branna", "Greatsword Attack", "Guard", 12, 9)?
+        assert hit.batch.facts.contains(.UsedItem { actor: "branna", instance: second })
+    }
+}
+
+test "discovery rejects cross-actor grant and forged or malformed attack arguments" {
+    provide { std.sys.Host } {
+        let source = read_discovery("discovery-equipment.yaml")?
+        let game = engine.load(source.replace("label: Guard", "label: Guard\n    traits: [character]"))?
+        let future = play(mut game, "branna", "Greatsword Attack", "Guard", 12, 9)?
+        assert game.undo() == .Some(future.clone())
+        let valid = draft(game.discover("branna")?, "Greatsword Attack", "Guard")?
+        let foreign = draft(game.discover("guard")?, "Greatsword Attack", "Guard")?
+        let wrong = valid.clone()
+        wrong.grant = foreign.grant.clone()
+        assert rejected(mut game, wrong)? is .NotGranted
+
+        // Isolate the actor from source identity: both have the same trait
+        // grant, and only the handle's actor differs in this request.
+        let unarmed = draft(game.discover("branna")?, "Unarmed Attack", "Guard")?
+        let guard_unarmed = draft(game.discover("guard")?, "Unarmed Attack", "Guard")?
+        unarmed.grant = guard_unarmed.grant.clone()
+        assert rejected(mut game, unarmed)? is .NotGranted
+        wrong.grant = valid.grant.clone()
+
+        let .Some(foreign_copy) = hand(game, "guard")? else { fail engine.Error.NotGranted }
+        wrong.arguments.push(engine.Argument { name: "weapon", value: .Item(foreign_copy) })
+        assert rejected(mut game, wrong)? is .InvalidArguments
+        wrong.arguments = []
+        assert rejected(mut game, wrong)? is .InvalidArguments
+        wrong.arguments = [engine.Argument { name: "target", value: .Entity("guard") }]
+        assert rejected(mut game, wrong)? is .InvalidArguments
+        wrong.arguments = [engine.Argument { name: valid.arguments[0].name.clone(), value: .Item("guard") }]
+        assert rejected(mut game, wrong)? is .InvalidArguments
+        wrong.arguments = [engine.Argument { name: valid.arguments[0].name.clone(), value: .Entity("unknown") }]
+        assert rejected(mut game, wrong)? is .IneligibleReference
+        wrong.arguments = [engine.Argument { name: valid.arguments[0].name.clone(), value: .Entity("branna") }]
+        assert rejected(mut game, wrong)? is .IneligibleReference
+        wrong.arguments = [valid.arguments[0].clone(), valid.arguments[0].clone()]
+        assert rejected(mut game, wrong)? is .InvalidArguments
+        assert game.redo() == .Some(future)
+    }
+}
+
+test "discovery rolls back staged cost and preserves redo after an invalid face" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_discovery("discovery-equipment.yaml")?)?
+        let future = play(mut game, "branna", "Greatsword Attack", "Guard", 12, 9)?
+        assert game.undo() == .Some(future.clone())
+        let before = game.projection()
+        let prefix = game.committed()
+        let catalog = game.discover("branna")?
+        let valid = draft(catalog, "Greatsword Attack", "Guard")?
+        let count: u64 = 0
+        let failed = try game.submit(valid) { sides =>
+            count += 1
+            sides + 1
+        }
+        assert failed is .Err(.InvalidDraw) && count == 1
+        assert game.projection() == before && game.committed() == prefix
+        assert game.discover("branna")?.revision == catalog.revision
+        assert game.redo() == .Some(future)
+    }
+}
+
+test "discovery rejects foreign item and disabled slot commands" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_discovery("discovery-equipment.yaml")?)?
+        let stow_request = draft(game.discover("branna")?, "Stow", "")?
+        let stowed = play(mut game, "branna", "Stow", "", 0, 0)?
+        let equipped = play(mut game, "branna", "Equip", "Flail", 0, 0)?
+        assert game.undo() == .Some(equipped.clone())
+        let valid = draft(game.discover("branna")?, "Equip", "Flail")?
+        let .Some(foreign_copy) = hand(game, "guard")? else { fail engine.Error.NotGranted }
+        let wrong = valid.clone()
+        wrong.arguments[0].value = .Item(foreign_copy)
+        assert rejected(mut game, wrong)? is .IneligibleReference
+        wrong.arguments[0].value = .Item("unknown")
+        assert rejected(mut game, wrong)? is .IneligibleReference
+        stow_request.revision = valid.revision
+        assert rejected(mut game, stow_request)? is .Blocked(.EmptySlot)
+        assert game.redo() == .Some(equipped.clone())
+
+        assert game.undo() == .Some(equipped)
+        assert game.undo() == .Some(stowed.clone())
+        valid.revision = game.discover("branna")?.revision
+        assert rejected(mut game, valid)? is .Blocked(.OccupiedSlot)
+        assert game.redo() == .Some(stowed)
+    }
+}
+
+test "discovery blocks exhausted costs, unmet prerequisites and empty required sets" {
+    provide { std.sys.Host } {
+        let source = read_discovery("discovery-equipment.yaml")?
+        let game = engine.load(source)?
+        let request = draft(game.discover("branna")?, "Greatsword Attack", "Guard")?
+        let _ = play(mut game, "branna", "Greatsword Attack", "Guard", 12, 9)?
+        let _ = play(mut game, "branna", "Greatsword Attack", "Guard", 12, 8)?
+        let future = play(mut game, "branna", "Stow", "", 0, 0)?
+        assert game.undo() == .Some(future.clone())
+        request.revision = game.discover("branna")?.revision
+        assert rejected(mut game, request)? is .Blocked(.Cost)
+        assert game.redo() == .Some(future)
+
+        let unready = engine.load(source.replace("\n    ready: 1", "\n    ready: 0"))?
+        let catalog = unready.discover("branna")?
+        let .Some(grant) = displayed(catalog.grants, "Greatsword Attack") else { fail engine.Error.NotGranted }
+        assert grant.blocked == .Some(.Prerequisite) && !grant.inputs[0].candidates.is_empty()
+        request.grant = grant.handle.clone()
+        request.revision = catalog.revision
+        assert rejected(mut unready, request)? is .Blocked(.Prerequisite)
+
+        let maintenance = read_discovery("discovery-maintenance.yaml")?.replace("pressure: 3", "pressure: 1")
+            .replace("\n    uses: 1", "\n    uses: 2")
+        let drain = engine.load(maintenance)?
+        let vent = draft(drain.discover("crew")?, "Vent pressure", "Coolant")?
+        let live: Vec<Frame> = [frame_at(drain, ["crew"])?]
+        let first = play(mut drain, "crew", "Vent pressure", "Coolant", 0, 0)?
+        live.push(frame_at(drain, ["crew"])?)
+        let exhausted = drain.discover("crew")?
+        assert drain.field("coolant", "pressure")? == 0 && drain.field("crew", "uses")? == 1
+        assert exhausted.grants[0].blocked == .Some(.NoEligibleValues)
+        assert exhausted.grants[0].inputs[0].candidates.is_empty()
+        vent.revision = exhausted.revision
+        assert rejected(mut drain, vent)? is .Blocked(.NoEligibleValues)
+        check_navigation(mut drain, maintenance, live, [first])?
+    }
+}
+
+test "discovery rejects invalid initial bindings and legacy positional submission" {
+    provide { std.sys.Host } {
+        let source = read_discovery("discovery-equipment.yaml")?
+        let unknown_item = try engine.load(source.replace("inventory: [greatsword, flail]", "inventory: [missing, flail]"))
+        assert unknown_item is .Err(.Invalid(_))
+        let unowned_slot = try engine.load(source.replace("inventory: [greatsword, flail]", "inventory: [flail]"))
+        assert unowned_slot is .Err(.Invalid(_))
+        let bad_slot = try engine.load(source.replace("equipped: {main_hand:", "equipped: {off_hand:"))
+        assert bad_slot is .Err(.Invalid(_))
+        let unbound_weapon = try engine.load(source.replace("[unarmed, equip, stow]", "[sword_attack, equip, stow]"))
+        assert unbound_weapon is .Err(.Invalid(_))
+
+        let maintenance = engine.load(read_discovery("discovery-maintenance.yaml")?)?
+        let before = maintenance.projection()
+        let invalid = try maintenance.issue("crew", "vent", "coolant", [])
+        assert invalid is .Err(.Invalid(_))
+        assert maintenance.projection() == before && maintenance.committed().is_empty()
+        assert maintenance.discover("crew")?.revision == 0 && maintenance.redo().is_none()
+    }
+}

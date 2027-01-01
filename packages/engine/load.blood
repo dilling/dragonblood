@@ -138,6 +138,10 @@ priv fn parse_walk(doc: yaml.Doc, node: yaml.NodeId) -> Walk fails { Error } {
 
 priv fn parse_command(doc: yaml.Doc, node: yaml.NodeId) -> Command fails { Error } {
     let minimums = parse_requirements(doc, node)?
+    if doc.get(node, "label").is_some() {
+        let action = parse_discovered(doc, node, minimums)?
+        return Command { minimums, body: .Discover(action) }
+    }
     let expected = if minimums.is_empty() { 1 } else { 2 }
     if doc.pair_count(node) != expected { fail .Invalid("expected resolve or walk, with optional requires") }
     let body = if doc.get(node, "walk") is .Some(walk) {
@@ -155,18 +159,32 @@ priv fn parse_square(doc: yaml.Doc, node: yaml.NodeId) -> Square fails { Error }
 }
 
 priv fn parse_entity(doc: yaml.Doc, id: str, node: yaml.NodeId, commands: Map<str, Command>,
-                     features: Map<str, ExitOffer>) -> Entity fails { Error } {
+                     features: Map<str, ExitOffer>, traits: Map<str, Vec<str>>,
+                     items: Map<str, ItemDefinition>) -> Entity fails { Error } {
     if doc.kind(node) != .Map { fail .Invalid("expected entity fields") }
-    let entity = Entity { id: id.clone(), fields: Map.new<str, u64>(), grants: [], features: [], position: .None }
+    let inventory = parse_inventory(doc, node, id, items)?
+    let hand = parse_hand(doc, node, inventory)?
+    let entity = Entity {
+        id: id.clone(), label: id.clone(), fields: Map.new<str, u64>(), grants: [], features: [],
+        traits: [], inventory, hand, position: .None,
+    }
     for i in 0..doc.pair_count(node) {
         let key = identifier(text(doc, child(doc, node, 2 * i)?)?)?
         let value = child(doc, node, 2 * i + 1)?
         if key == "grants" {
-            if doc.kind(value) != .Seq { fail .Invalid("expected grant list") }
+            entity.grants = parse_grants(doc, value, commands, true, false)?
+        } else if key == "label" {
+            entity.label = text(doc, value)?
+            if entity.label.is_empty() { fail .Invalid("expected an entity label") }
+        } else if key == "inventory" || key == "equipped" {
+            continue
+        } else if key == "traits" {
+            if doc.kind(value) != .Seq { fail .Invalid("expected trait list") }
             for j in 0..doc.child_count(value) {
-                let command = text(doc, child(doc, value, j)?)?
-                if !commands.contains(command) { fail .Invalid("unknown grant: $command") }
-                entity.grants.push(move command)
+                let trait_id = text(doc, child(doc, value, j)?)?
+                if !traits.contains(trait_id) { fail .Invalid("unknown trait: $trait_id") }
+                if entity.traits.contains(trait_id) { fail .Invalid("duplicate trait: $trait_id") }
+                entity.traits.push(move trait_id)
             }
         } else if key == "features" {
             if doc.kind(value) != .Seq { fail .Invalid("expected feature list") }
@@ -221,7 +239,10 @@ pub fn load(source: str) -> Game fails { Error } {
     let definitions = required(doc, root, "commands")?
     let actors = required(doc, root, "entities")?
     let feature_defs = doc.get(root, "features")
-    let expected = if feature_defs.is_some() { 3 } else { 2 }
+    let expected: u64 = 2
+    for key in ["features", "traits", "items"] {
+        if doc.get(root, key).is_some() { expected += 1 }
+    }
     if doc.pair_count(root) != expected || doc.pair_count(definitions) == 0 || doc.pair_count(actors) == 0 {
         fail .Invalid("expected nonempty commands and entities maps")
     }
@@ -250,12 +271,14 @@ pub fn load(source: str) -> Game fails { Error } {
             features.insert(move id, move feature)
         }
     }
+    let traits = parse_traits(doc, root, commands)?
+    let items = parse_items(doc, root, commands)?
     let entities = Vec.new<Entity>()
     for i in 0..doc.pair_count(actors) {
         let id = identifier(text(doc, child(doc, actors, 2 * i)?)?)?
         let fields = child(doc, actors, 2 * i + 1)?
-        entities.push(parse_entity(doc, id, fields, commands, features)?)
+        entities.push(parse_entity(doc, id, fields, commands, features, traits, items)?)
     }
     let initial = Projection { entities }
-    Game { state: initial.clone(), initial, commands, features, history: [], boundary: 0 }
+    Game { state: initial.clone(), initial, commands, features, items, traits, history: [], boundary: 0, revision: 0 }
 }

@@ -1,0 +1,19 @@
+namespace ruleset
+
+// This is the whole test request builder. The UI/test observer selects the grant
+// and returns a displayed reference for each input. Nothing here knows the
+// game, definition text, argument names, command names, or option order.
+priv fn discovery_request(catalog: engine.Catalog, selected: engine.GrantHandle,
+                         pick: engine.Input -> engine.Reference) -> engine.Request {
+    let arguments: Vec<engine.Argument> = []
+    for grant in catalog.grants {
+        if grant.handle != selected { continue }
+        assert grant.blocked.is_none()
+        for input in grant.inputs {
+            arguments.push(engine.Argument { name: input.name.clone(), value: pick(input) })
+        }
+        return engine.Request { actor: catalog.actor.clone(), revision: catalog.revision, grant: selected.clone(), arguments }
+    }
+    assert false
+    engine.Request { actor: catalog.actor.clone(), revision: catalog.revision, grant: selected.clone(), arguments }
+}

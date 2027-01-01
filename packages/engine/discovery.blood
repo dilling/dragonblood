@@ -1,0 +1,254 @@
+namespace engine
+
+@derive(Copy, Eq, Show)
+pub enum Slot { MainHand }
+
+@derive(Eq, Show)
+pub enum Source {
+    Actor,
+    Trait(str),
+    Equipped(str),
+}
+
+/// A selector, not authority. It must still match a live grant for the actor.
+@derive(Eq, Show)
+pub struct GrantHandle {
+    priv actor: str,
+    priv command: str,
+    priv source: Source,
+}
+
+@derive(Copy, Eq, Show)
+pub enum InputType { Entity, Item }
+
+@derive(Eq, Show)
+pub enum Reference { Entity(str), Item(str) }
+
+@derive(Eq, Show)
+pub struct Candidate { reference: Reference, label: str }
+
+@derive(Eq, Show)
+pub struct Input {
+    name: str,
+    kind: InputType,
+    candidates: Vec<Candidate>,
+}
+
+@derive(Copy, Eq, Show)
+pub enum BlockReason {
+    OccupiedSlot,
+    EmptySlot,
+    Prerequisite,
+    Cost,
+    NoEligibleValues,
+}
+
+@derive(Eq, Show)
+pub struct Grant {
+    handle: GrantHandle,
+    command: str,
+    label: str,
+    source: Source,
+    inputs: Vec<Input>,
+    blocked: Option<BlockReason>,
+}
+
+pub struct Catalog { actor: str, revision: u64, grants: Vec<Grant> }
+
+pub struct Argument { name: str, value: Reference }
+
+pub struct Request {
+    actor: str,
+    revision: u64,
+    grant: GrantHandle,
+    arguments: Vec<Argument>,
+}
+
+@derive(Eq)
+priv struct Item { id: str, definition: str }
+
+priv struct ItemDefinition { label: str, sides: u64, grants: Vec<str> }
+
+@derive(Copy)
+priv enum Amount {
+    Fixed(u64),
+    Die(u64),
+    BoundItemDie,
+}
+
+// The finite-input slice: one slot and at most one required unbound reference.
+priv enum FiniteEffect {
+    Equip { input: str },
+    Stow,
+    Reduce { input: str, field: str, amount: Amount },
+}
+
+priv struct DiscoveredAction {
+    label: str,
+    cost: Option<Minimum>,
+    effect: FiniteEffect,
+}
+
+priv fn owned_item(actor: Entity, id: str) -> Option<view Item> from { actor } {
+    std.slice.find(actor.inventory.view_of()) { item => item.id == id }
+}
+
+priv fn live_grants(game: Game, actor: Entity) -> Vec<GrantHandle> {
+    let handles: Vec<GrantHandle> = []
+    for command in actor.grants {
+        let .Some(definition) = game.commands.get_view(command) else { continue }
+        if definition.body is .Discover(_) {
+            handles.push(GrantHandle { actor: actor.id.clone(), command: command.clone(), source: .Actor })
+        }
+    }
+    for id in actor.traits {
+        let .Some(commands) = game.traits.get_view(id) else { continue }
+        for command in commands {
+            handles.push(GrantHandle { actor: actor.id.clone(), command: command.clone(), source: .Trait(id.clone()) })
+        }
+    }
+    if actor.hand is .Some(id) && owned_item(actor, id) is .Some(item)
+        && game.items.get_view(item.definition) is .Some(definition) {
+        for command in definition.grants {
+            handles.push(GrantHandle { actor: actor.id.clone(), command: command.clone(), source: .Equipped(id.clone()) })
+        }
+    }
+    handles
+}
+
+priv fn blocked_prerequisite(actor: Entity, minimums: Vec<Minimum>) -> bool {
+    for minimum in minimums {
+        let .Some(balance) = actor.fields.get_view(minimum.field) else { return true }
+        if balance < minimum.amount { return true }
+    }
+    false
+}
+
+priv fn describe(game: Game, state: Projection, actor: Entity, handle: GrantHandle,
+                 action: DiscoveredAction, minimums: Vec<Minimum>) -> Grant {
+    let inputs: Vec<Input> = []
+    let blocked: Option<BlockReason> = .None
+    match action.effect {
+        .Equip { input } => {
+            let candidates: Vec<Candidate> = []
+            if actor.hand.is_some() {
+                blocked = .Some(.OccupiedSlot)
+            } else {
+                for item in actor.inventory {
+                    let .Some(definition) = game.items.get_view(item.definition) else { continue }
+                    candidates.push(Candidate { reference: .Item(item.id.clone()), label: definition.label.clone() })
+                }
+            }
+            inputs.push(Input { name: input.clone(), kind: .Item, candidates })
+        },
+        .Stow => {
+            if actor.hand.is_none() { blocked = .Some(.EmptySlot) }
+        },
+        .Reduce { input, field, .. } => {
+            let candidates: Vec<Candidate> = []
+            for entity in state.entities {
+                if (entity.fields.get(field) ?? 0) > 0 {
+                    candidates.push(Candidate { reference: .Entity(entity.id.clone()), label: entity.label.clone() })
+                }
+            }
+            inputs.push(Input { name: input.clone(), kind: .Entity, candidates })
+        },
+    }
+    if blocked.is_none() {
+        if blocked_prerequisite(actor, minimums) {
+            blocked = .Some(.Prerequisite)
+        } else if action.cost is .Some(cost) && (actor.fields.get(cost.field) ?? 0) < cost.amount {
+            blocked = .Some(.Cost)
+        } else if !inputs.is_empty() && inputs[0].candidates.is_empty() {
+            blocked = .Some(.NoEligibleValues)
+        }
+    }
+    Grant { handle: handle.clone(), command: handle.command.clone(), source: handle.source.clone(),
+        label: action.label.clone(), inputs, blocked }
+}
+
+/// Inspect an equivalent detached projection (e.g. from fact replay) with this
+/// game's definitions. No request revision is minted for that projection.
+pub fn Game.inspect(game: Game, state: Projection, actor: str) -> Vec<Grant> fails { Error } {
+    let entity = state.entities[entity_index(state, actor)?]
+    let grants: Vec<Grant> = []
+    for handle in live_grants(game, entity) {
+        let .Some(command) = game.commands.get_view(handle.command) else { continue }
+        let .Discover(action) = command.body else { continue }
+        grants.push(describe(game, state, entity, handle, action, command.minimums))
+    }
+    grants
+}
+
+pub fn Game.discover(game: Game, actor: str) -> Catalog fails { Error } {
+    Catalog { actor: actor.clone(), revision: game.revision, grants: game.inspect(game.state, actor)? }
+}
+
+priv fn selected_value(grant: Grant, arguments: Vec<Argument>) -> Option<Reference> fails { Error } {
+    if arguments.len() != grant.inputs.len() { fail .InvalidArguments }
+    if arguments.is_empty() { return .None }
+    let arg = arguments[0]
+    let input = grant.inputs[0]
+    if arg.name != input.name { fail .InvalidArguments }
+    match (input.kind, arg.value) {
+        (.Entity, .Entity(_)) | (.Item, .Item(_)) => (),
+        _ => fail .InvalidArguments,
+    }
+    for candidate in input.candidates {
+        if candidate.reference == arg.value { return .Some(arg.value.clone()) }
+    }
+    fail .IneligibleReference
+}
+
+priv fn change_hand(mut staged: Staged, index: u64, after: Option<str>) {
+    staged.batch.facts.push(.Equipped {
+        actor: staged.state.entities[index].id.clone(), slot: .MainHand,
+        before: staged.state.entities[index].hand.clone(), after: after.clone(),
+    })
+    staged.state.entities[index].hand = after.clone()
+}
+
+/// Issue a discovered grant. `draw(sides)` is called only after all request and
+/// rule preconditions pass, at most once. An invalid face aborts staged changes.
+pub fn Game.submit(mut game: Game, request: Request, draw: u64 -> u64) -> Receipt fails { Error } {
+    if request.revision != game.revision { fail .StaleRevision }
+    let index = entity_index(game.state, request.actor)?
+    let actor = game.state.entities[index]
+    if !live_grants(game, actor).contains(request.grant) { fail .NotGranted }
+    let .Some(command) = game.commands.get_view(request.grant.command) else { fail .NotGranted }
+    let .Discover(action) = command.body else { fail .NotGranted }
+    let grant = describe(game, game.state, actor, request.grant, action, command.minimums)
+    if grant.blocked is .Some(reason) { fail .Blocked(reason) }
+    let selected = selected_value(grant, request.arguments)?
+
+    let staged = begin(game, request.actor, request.grant.command)
+    if action.cost is .Some(cost) {
+        decrease(mut staged, index, cost.field, cost.amount, true)?
+    }
+    match action.effect {
+        .Stow => change_hand(mut staged, index, .None),
+        .Equip { .. } => {
+            let .Some(.Item(id)) = selected else { fail .InvalidArguments }
+            change_hand(mut staged, index, .Some(id.clone()))
+        },
+        .Reduce { field, amount, .. } => {
+            let field = field.clone()
+            let .Some(.Entity(id)) = selected else { fail .InvalidArguments }
+            let target = entity_index(staged.state, id)?
+            let reduction = match amount {
+                .Fixed(n) => n,
+                .Die(sides) => record_roll(mut staged, index, field, sides, draw(sides), 0)?.total,
+                .BoundItemDie => {
+                    let .Equipped(instance) = request.grant.source else { fail .NotGranted }
+                    let .Some(item) = owned_item(actor, instance) else { fail .NotGranted }
+                    let .Some(definition) = game.items.get_view(item.definition) else { fail .NotGranted }
+                    staged.batch.facts.push(.UsedItem { actor: actor.id.clone(), instance: instance.clone() })
+                    let sides = definition.sides
+                    record_roll(mut staged, index, field, sides, draw(sides), 0)?.total
+                },
+            }
+            decrease(mut staged, target, field, reduction, false)?
+        },
+    }
+    commit_issue(mut game, move staged)
+}

@@ -1,0 +1,131 @@
+namespace engine
+
+priv fn parse_input(doc: yaml.Doc, node: yaml.NodeId, kind: str) -> str fails { Error } {
+    let inputs = required(doc, node, "inputs")?
+    if doc.pair_count(inputs) != 1 { fail .Invalid("expected one named input") }
+    let name = identifier(text(doc, child(doc, inputs, 0)?)?)?
+    if text(doc, child(doc, inputs, 1)?)? != kind { fail .Invalid("expected $kind input") }
+    name
+}
+
+priv fn parse_discovered(doc: yaml.Doc, node: yaml.NodeId, minimums: Vec<Minimum>) -> DiscoveredAction fails { Error } {
+    let label = text(doc, required(doc, node, "label")?)?
+    if label.is_empty() { fail .Invalid("expected a command label") }
+    let expected: u64 = if minimums.is_empty() { 2 } else { 3 }
+    let cost: Option<Minimum> = .None
+    if doc.get(node, "cost") is .Some(value) {
+        if doc.pair_count(value) != 1 { fail .Invalid("expected one cost field") }
+        let field = identifier(text(doc, child(doc, value, 0)?)?)?
+        let amount = number(doc, child(doc, value, 1)?)?
+        if amount == 0 { fail .Invalid("expected positive cost") }
+        cost = .Some(Minimum { field, amount })
+        expected += 1
+    }
+    let effect = if doc.get(node, "reduce") is .Some(value) {
+        if doc.pair_count(value) != 2 { fail .Invalid("expected reduction field and amount") }
+        let field = identifier(text(doc, required(doc, value, "field")?)?)?
+        let amount_node = required(doc, value, "amount")?
+        let spec = text(doc, amount_node)?
+        let amount = if spec == "weapon_die" {
+            Amount.BoundItemDie
+        } else if spec.starts_with("d") {
+            let .Literal(sides) = parse_die(doc, amount_node)? else { fail .Invalid("expected a fixed die") }
+            Amount.Die(sides)
+        } else {
+            let amount = number(doc, amount_node)?
+            if amount == 0 { fail .Invalid("expected positive reduction") }
+            Amount.Fixed(amount)
+        }
+        expected += 1
+        FiniteEffect.Reduce { input: parse_input(doc, node, "entity")?, field, amount }
+    } else if doc.get(node, "equip") is .Some(slot) {
+        if text(doc, slot)? != "main_hand" { fail .Invalid("expected main_hand slot") }
+        expected += 1
+        FiniteEffect.Equip { input: parse_input(doc, node, "item")? }
+    } else {
+        if text(doc, required(doc, node, "stow")?)? != "main_hand" { fail .Invalid("expected main_hand slot") }
+        FiniteEffect.Stow
+    }
+    if doc.pair_count(node) != expected { fail .Invalid("unexpected discovery command keys") }
+    DiscoveredAction { label, cost, effect }
+}
+
+priv fn parse_grants(doc: yaml.Doc, node: yaml.NodeId, commands: Map<str, Command>,
+                     intrinsic: bool, equipped: bool) -> Vec<str> fails { Error } {
+    if doc.kind(node) != .Seq { fail .Invalid("expected grant list") }
+    let grants: Vec<str> = []
+    for i in 0..doc.child_count(node) {
+        let id = text(doc, child(doc, node, i)?)?
+        let .Some(command) = commands.get_view(id) else { fail .Invalid("unknown grant: $id") }
+        if command.body is .Discover(action) {
+            let bound = match action.effect {
+                .Reduce { amount: .BoundItemDie, .. } => true,
+                _ => false,
+            }
+            if bound != equipped { fail .Invalid("wrong source for grant: $id") }
+        } else if !intrinsic {
+            fail .Invalid("only discovery commands may be granted by this source")
+        }
+        if grants.contains(id) { fail .Invalid("duplicate grant: $id") }
+        grants.push(move id)
+    }
+    grants
+}
+
+priv fn parse_traits(doc: yaml.Doc, root: yaml.NodeId, commands: Map<str, Command>) -> Map<str, Vec<str>> fails { Error } {
+    let traits = Map.new<str, Vec<str>>()
+    if doc.get(root, "traits") is .Some(nodes) {
+        if doc.kind(nodes) != .Map { fail .Invalid("expected traits map") }
+        for i in 0..doc.pair_count(nodes) {
+            let id = identifier(text(doc, child(doc, nodes, 2 * i)?)?)?
+            let value = child(doc, nodes, 2 * i + 1)?
+            traits.insert(move id, parse_grants(doc, value, commands, false, false)?)
+        }
+    }
+    traits
+}
+
+priv fn parse_items(doc: yaml.Doc, root: yaml.NodeId, commands: Map<str, Command>) -> Map<str, ItemDefinition> fails { Error } {
+    let items = Map.new<str, ItemDefinition>()
+    if doc.get(root, "items") is .Some(nodes) {
+        if doc.kind(nodes) != .Map { fail .Invalid("expected items map") }
+        for i in 0..doc.pair_count(nodes) {
+            let id = identifier(text(doc, child(doc, nodes, 2 * i)?)?)?
+            let value = child(doc, nodes, 2 * i + 1)?
+            if doc.pair_count(value) != 3 { fail .Invalid("expected item label, damage and grants") }
+            let label = text(doc, required(doc, value, "label")?)?
+            if label.is_empty() { fail .Invalid("expected an item label") }
+            let .Literal(sides) = parse_die(doc, required(doc, value, "damage")?)? else {
+                fail .Invalid("expected a fixed item die")
+            }
+            let grants = parse_grants(doc, required(doc, value, "grants")?, commands, false, true)?
+            items.insert(move id, ItemDefinition { label, sides, grants })
+        }
+    }
+    items
+}
+
+priv fn parse_inventory(doc: yaml.Doc, node: yaml.NodeId, owner: str,
+                        items: Map<str, ItemDefinition>) -> Vec<Item> fails { Error } {
+    let inventory: Vec<Item> = []
+    if doc.get(node, "inventory") is .Some(list) {
+        if doc.kind(list) != .Seq { fail .Invalid("expected inventory list") }
+        for i in 0..doc.child_count(list) {
+            let definition = text(doc, child(doc, list, i)?)?
+            if !items.contains(definition) { fail .Invalid("unknown item: $definition") }
+            // Assigned once at initialization; later operations use this identity.
+            inventory.push(Item { id: "$owner:$i", definition })
+        }
+    }
+    inventory
+}
+
+priv fn parse_hand(doc: yaml.Doc, node: yaml.NodeId, inventory: Vec<Item>) -> Option<str> fails { Error } {
+    let .Some(equipped) = doc.get(node, "equipped") else { return .None }
+    if doc.pair_count(equipped) != 1 { fail .Invalid("expected one equipped slot") }
+    let definition = text(doc, required(doc, equipped, "main_hand")?)?
+    for item in inventory {
+        if item.definition == definition { return .Some(item.id.clone()) }
+    }
+    fail .Invalid("equipped item is not owned: $definition")
+}

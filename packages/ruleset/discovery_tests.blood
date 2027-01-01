@@ -1,0 +1,269 @@
+namespace ruleset
+
+priv fn read_discovery(file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let from_workspace = "packages/ruleset/$file"
+    if std.sys.Fs.exists(from_workspace)? { return std.sys.Fs.read_text(from_workspace)? }
+    std.sys.Fs.read_text(file)?
+}
+
+priv fn displayed(grants: Vec<engine.Grant>, label: str) -> Option<engine.Grant> {
+    let found: Option<engine.Grant> = .None
+    for grant in grants {
+        if grant.label != label { continue }
+        assert found.is_none()
+        found = .Some(grant.clone())
+    }
+    found
+}
+
+priv fn choice(input: engine.Input, label: str) -> engine.Reference {
+    let found: Option<engine.Reference> = .None
+    for candidate in input.candidates {
+        if candidate.label != label { continue }
+        assert found.is_none()
+        found = .Some(candidate.reference.clone())
+    }
+    assert found.is_some()
+    found ?? .Entity("")
+}
+
+priv fn draft(catalog: engine.Catalog, label: str, pick_label: str) -> engine.Request fails { engine.Error } {
+    let .Some(grant) = displayed(catalog.grants, label) else { fail .NotGranted }
+    discovery_request(catalog, grant.handle) { input => choice(input, pick_label) }
+}
+
+priv fn play(mut game: engine.Game, actor: str, label: str, pick_label: str,
+             die: u64, face: u64) -> engine.Receipt fails { engine.Error } {
+    let catalog = game.discover(actor)?
+    let request = draft(catalog, label, pick_label)?
+    let draws: u64 = 0
+    let receipt = game.submit(request) { sides =>
+        assert sides == die
+        draws += 1
+        face
+    }?
+    assert draws == (if die == 0 { 0 } else { 1 })
+    receipt
+}
+
+// Compare identity and meaning, never revisions, handles, or ordering.
+priv fn same_grant(a: engine.Grant, b: engine.Grant) -> bool {
+    if a.command != b.command || a.source != b.source || a.label != b.label
+        || a.blocked != b.blocked || a.inputs.len() != b.inputs.len() { return false }
+    for input in a.inputs {
+        let .Some(other) = std.slice.find(b.inputs.view_of()) { x => x.name == input.name } else { return false }
+        if other.kind != input.kind || other.candidates.len() != input.candidates.len() { return false }
+        for value in input.candidates {
+            if !other.candidates.contains(value) { return false }
+        }
+    }
+    true
+}
+
+priv fn same_catalog(a: Vec<engine.Grant>, b: Vec<engine.Grant>) -> bool {
+    if a.len() != b.len() { return false }
+    for grant in a {
+        let matching = std.slice.find(b.view_of()) { other => same_grant(grant, other) }
+        if matching.is_none() { return false }
+    }
+    true
+}
+
+priv struct Frame { projection: engine.Projection, catalogs: Vec<engine.Catalog> }
+
+priv fn frame_at(game: engine.Game, actors: [str]) -> Frame fails { engine.Error } {
+    let catalogs: Vec<engine.Catalog> = []
+    for actor in actors {
+        catalogs.push(game.discover(actor)?)
+    }
+    Frame { projection: game.projection(), catalogs }
+}
+
+priv fn check_navigation(mut game: engine.Game, source: str, live: Vec<Frame>,
+                         receipts: Vec<engine.Receipt>) fails { engine.Error } {
+    let batches = game.committed()
+    assert live.len() == batches.len() + 1 && receipts.len() == batches.len()
+    let fresh = engine.load(source)?
+    let actor = live[0].catalogs[0].actor
+    let revision = game.discover(actor)?.revision
+    // Each prefix starts from a clean load's initial identities. Only ordered
+    // batches go into apply, and only the rebuilt projection goes into inspect.
+    for prefix in 0..live.len() {
+        let rebuilt = fresh.initial()
+        for i in 0..prefix {
+            assert rebuilt.apply(batches[i])? == receipts[i]
+        }
+        assert rebuilt == live[prefix].projection
+        for catalog in live[prefix].catalogs {
+            assert same_catalog(fresh.inspect(rebuilt, catalog.actor)?, catalog.grants)
+        }
+    }
+    assert fresh.committed().is_empty() && fresh.discover(actor)?.revision == live[0].catalogs[0].revision
+    assert game.redo().is_none() && game.discover(actor)?.revision == revision
+    for n in 0..batches.len() {
+        let i = batches.len() - 1 - n
+        assert game.undo() == .Some(receipts[i].clone())
+        assert game.projection() == live[i].projection && game.committed() == batches[0..i].to_vec()
+        for catalog in live[i].catalogs {
+            let current = game.discover(catalog.actor)?
+            assert current.revision == revision + n + 1
+            assert same_catalog(current.grants, catalog.grants)
+        }
+    }
+    assert game.undo().is_none() && game.discover(actor)?.revision == revision + batches.len()
+    for i in 0..batches.len() {
+        assert game.redo() == .Some(receipts[i].clone())
+        assert game.projection() == live[i + 1].projection && game.committed() == batches[0..i + 1].to_vec()
+        for catalog in live[i + 1].catalogs {
+            let current = game.discover(catalog.actor)?
+            assert current.revision == revision + batches.len() + i + 1
+            assert same_catalog(current.grants, catalog.grants)
+        }
+    }
+    assert game.redo().is_none() && game.discover(actor)?.revision == revision + 2 * batches.len()
+}
+
+priv fn hand(game: engine.Game, actor: str) -> Option<str> fails { engine.Error } {
+    game.projection().equipped(actor, .MainHand)?
+}
+
+priv fn observe_equipment(frame: Frame, hp: u64, attacks: u64, equipped: Option<str>,
+                          weapon_label: str) fails { engine.Error } {
+    assert frame.projection.field("guard", "hp")? == hp
+    assert frame.projection.field("branna", "attacks")? == attacks
+    assert frame.projection.equipped("branna", .MainHand)? == equipped
+    let grants = frame.catalogs[0].grants
+    let .Some(unarmed) = displayed(grants, "Unarmed Attack") else { fail .NotGranted }
+    let .Some(equip) = displayed(grants, "Equip") else { fail .NotGranted }
+    let .Some(stow) = displayed(grants, "Stow") else { fail .NotGranted }
+    assert grants.len() == (if equipped.is_some() { 4 } else { 3 })
+    let intrinsic: engine.Source = .Trait("character")
+    assert unarmed.source == intrinsic && equip.source == intrinsic && stow.source == intrinsic
+    assert equip.inputs.len() == 1 && equip.inputs[0].name == "item" && equip.inputs[0].kind == .Item
+    assert stow.inputs.is_empty()
+    let attack_block: Option<engine.BlockReason> = if attacks == 0 { .Some(.Cost) } else { .None }
+    assert unarmed.blocked == attack_block
+    let guard: engine.Candidate = engine.Candidate { reference: .Entity("guard"), label: "Guard" }
+    assert unarmed.inputs == [engine.Input { name: "opponent", kind: .Entity, candidates: [guard] }]
+    if equipped is .Some(instance) {
+        let .Some(weapon) = displayed(grants, weapon_label) else { fail .NotGranted }
+        assert weapon.source == .Equipped(instance.clone())
+        assert weapon.inputs == unarmed.inputs && weapon.blocked == attack_block
+        assert equip.blocked == .Some(.OccupiedSlot) && equip.inputs[0].candidates.is_empty()
+        assert stow.blocked.is_none()
+    } else {
+        assert equip.blocked.is_none() && equip.inputs[0].candidates.len() == 2
+        assert stow.blocked == .Some(.EmptySlot)
+    }
+    if weapon_label != "Greatsword Attack" { assert displayed(grants, "Greatsword Attack").is_none() }
+    if weapon_label != "Flail Attack" { assert displayed(grants, "Flail Attack").is_none() }
+}
+
+priv fn equipment_sequence(source: str) -> str fails { engine.Error } {
+    let game = engine.load(source)?
+    let .Some(sword) = hand(game, "branna")? else { fail .Invalid("missing initial sword") }
+    let .Some(other_sword) = hand(game, "guard")? else { fail .Invalid("missing guard sword") }
+    assert sword != other_sword
+    let actors: Vec<str> = ["branna", "guard"]
+    let live: Vec<Frame> = [frame_at(game, actors)?]
+    let receipts: Vec<engine.Receipt> = []
+    observe_equipment(live[0], 30, 2, .Some(sword.clone()), "Greatsword Attack")?
+    let .Some(guard_grant) = displayed(live[0].catalogs[1].grants, "Greatsword Attack") else {
+        fail .Invalid("missing guard grant")
+    }
+    assert guard_grant.source == .Equipped(other_sword.clone())
+
+    let hit = play(mut game, "branna", "Greatsword Attack", "Guard", 12, 9)?
+    assert hit.rolls.len() == 1 && hit.rolls[0].sides == 12
+    assert hit.batch.facts.contains(.UsedItem { actor: "branna", instance: sword.clone() })
+    receipts.push(move hit)
+    live.push(frame_at(game, actors)?)
+    observe_equipment(live[1], 21, 1, .Some(sword.clone()), "Greatsword Attack")?
+
+    let stowed = play(mut game, "branna", "Stow", "", 0, 0)?
+    assert stowed.batch.facts == [.Equipped { actor: "branna", slot: .MainHand, before: .Some(sword.clone()), after: .None }]
+    receipts.push(move stowed)
+    live.push(frame_at(game, actors)?)
+    observe_equipment(live[2], 21, 1, .None, "")?
+    let .Some(equip) = displayed(live[2].catalogs[0].grants, "Equip") else { fail .NotGranted }
+    assert choice(equip.inputs[0], "Greatsword") == .Item(sword.clone())
+    let .Item(flail) = choice(equip.inputs[0], "Flail") else { fail .InvalidArguments }
+    assert flail != sword && flail != other_sword
+
+    let equipped = play(mut game, "branna", "Equip", "Flail", 0, 0)?
+    assert equipped.batch.facts == [.Equipped { actor: "branna", slot: .MainHand, before: .None, after: .Some(flail.clone()) }]
+    receipts.push(move equipped)
+    live.push(frame_at(game, actors)?)
+    observe_equipment(live[3], 21, 1, .Some(flail.clone()), "Flail Attack")?
+
+    let crush = play(mut game, "branna", "Flail Attack", "Guard", 8, 5)?
+    assert crush.rolls.len() == 1 && crush.rolls[0].sides == 8
+    assert crush.batch.facts.contains(.UsedItem { actor: "branna", instance: flail.clone() })
+    receipts.push(move crush)
+    live.push(frame_at(game, actors)?)
+    observe_equipment(live[4], 16, 0, .Some(flail.clone()), "Flail Attack")?
+    for frame in live {
+        assert frame.projection.equipped("guard", .MainHand)? == .Some(other_sword.clone())
+        assert same_catalog(frame.catalogs[1].grants, live[0].catalogs[1].grants)
+    }
+    check_navigation(mut game, source, live, receipts)?
+    sword
+}
+
+test "discovery equipment round trip uses exact instances at every prefix" {
+    provide { std.sys.Host } {
+        let source = read_discovery("discovery-equipment.yaml")?
+        let sword = equipment_sequence(source)?
+        // Same labels, a different copy ID and choice/declaration order.
+        let reordered = source.replace("[greatsword, flail]", "[flail, greatsword]")
+            .replace("[unarmed, equip, stow]", "[stow, equip, unarmed]")
+            .replace("greatsword", "longblade")
+        assert equipment_sequence(reordered)? != sword
+    }
+}
+
+test "discovery unarmed trait works independently with a sword equipped" {
+    provide { std.sys.Host } {
+        let source = read_discovery("discovery-equipment.yaml")?
+        let game = engine.load(source)?
+        let sword = hand(game, "branna")?
+        assert sword.is_some()
+        let actors: Vec<str> = ["branna", "guard"]
+        let live: Vec<Frame> = [frame_at(game, actors)?]
+        observe_equipment(live[0], 30, 2, sword, "Greatsword Attack")?
+        let hit = play(mut game, "branna", "Unarmed Attack", "Guard", 4, 3)?
+        assert hit.batch.facts.len() == 3
+        live.push(frame_at(game, actors)?)
+        observe_equipment(live[1], 27, 1, sword, "Greatsword Attack")?
+        check_navigation(mut game, source, live, [hit])?
+    }
+}
+
+test "discovery maintenance works after renaming both command and input" {
+    provide { std.sys.Host } {
+        let source = read_discovery("discovery-maintenance.yaml")?
+        let renamed = source.replace("[vent]", "[release]").replace("  vent:", "  release:").replace("{tank:", "{vessel:")
+        let cases = [(source, "vent", "tank"), (renamed, "release", "vessel")]
+        for (yaml, command, input_name) in cases {
+            let game = engine.load(yaml)?
+            let actors: Vec<str> = ["crew", "coolant"]
+            let live: Vec<Frame> = [frame_at(game, actors)?]
+            assert game.field("crew", "uses")? == 1 && game.field("coolant", "pressure")? == 3
+            let initial = live[0].catalogs[0].grants.clone()
+            assert initial.len() == 1 && initial[0].command == command && initial[0].source == .Actor
+            assert initial[0].label == "Vent pressure" && initial[0].blocked.is_none()
+            assert initial[0].inputs == [engine.Input {
+                name: input_name.clone(), kind: .Entity,
+                candidates: [engine.Candidate { reference: .Entity("coolant"), label: "Coolant" }],
+            }]
+            let vent = play(mut game, "crew", "Vent pressure", "Coolant", 0, 0)?
+            live.push(frame_at(game, actors)?)
+            assert game.field("crew", "uses")? == 0 && game.field("coolant", "pressure")? == 2
+            let after = live[1].catalogs[0].grants
+            assert after.len() == 1 && after[0].blocked == .Some(.Cost)
+            assert after[0].inputs == initial[0].inputs
+            assert live[0].catalogs[1].grants.is_empty() && live[1].catalogs[1].grants.is_empty()
+            check_navigation(mut game, yaml, live, [vent])?
+        }
+    }
+}
