@@ -261,3 +261,34 @@ Otherwise one freshness check can mask missing authority checks. In another
 run give the guard an identical sword. Branna may not select that copy or
 invoke the guard's grant. Submit an extra `weapon` input, a missing target,
 a wrong type and an unknown reference separately. None advances history.
+
+## Discovery must compose with existing commands
+
+**[Agreed correction](https://github.com/dilling/dragonblood/issues/29#issuecomment-8274168591).**
+Discovery describes the actor's grants from the same catalog used for resolution.
+It is not a second kind of command. A display label must not select an interpreter.
+An extension must show the old and new behavior working together, not just
+pass their test suites separately.
+
+**Gatehouse proof.** Discover the original actor's Attack and Move. For a
+route, describe the required input even if no finite list can enumerate it.
+In the same encounter, grant ordinary composable commands through a trait
+and equipped weapons. Use the generic consumer to attack, stow, equip and
+attack again. Show the changed source and the intrinsic unarmed option.
+Provoke the defender's reaction during movement. Both the discovered weapon
+attack and reaction must call the same authored Strike through ordinary
+resolution. Strike remains unavailable for direct issue without a grant.
+
+**Evidence a player can check.** Show the options before and after the swap,
+the acting character, source, costs, rolls and consequences of each command,
+and what one undo reverses. Change Strike once in YAML and show the change
+in both paths with controlled rolls. An omitted grant, copied attack logic
+or a special consumer dispatch must fail even if final HP happens to match.
+Retain the maintenance rename, authorization, replay and navigation checks.
+This does not require a UI or the full proposed reaction and expression syntax.
+
+**Observed at [b3c47e9](https://github.com/dilling/dragonblood/issues/29#issuecomment-8274143344).**
+The two native paths shared history but not command resolution. The original
+catalog returned no grants for Branna, and a sword could not grant a command
+delegating to Strike. Passing the isolated round trip did not establish this
+cross-command behavior.
