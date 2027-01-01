@@ -12,6 +12,33 @@ the issuer of a new root.
 | Command | Inputs bound; modify permitted defaults before the body. | Body complete; adjust provisional result before returning it. |
 | Event | Observe a proposal. Resolve consequences and recheck whether the transition is still legal. | Observe the applied fact. Any further change is a new fact. |
 
+## Observing a command is not calling it
+
+**[User direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274365018).**
+A `before` or `after` handler can inspect what triggered it without inheriting
+the trigger's labels. The boundary is the handler, not a change of actor.
+An actor reacting to their own hit gets the same separation. The trigger still
+explains why the handler ran, and both remain in the issued root for undo.
+
+**Proposed notation.** In a command handler, `command.labels` describes the
+observed invocation; `context.labels` describes the handler's own work. An
+event handler reads the event's declared data, not every ancestor's labels.
+
+```yaml
+opportunity_training:
+  before: strike
+  when: "self == command.actor and 'opportunity' in command.labels"
+  resolve:
+    - enable: args.advantage
+```
+
+The feature modifies the observed Strike's declared argument. It need not
+become an opportunity attack to do so. If a different handler responds to
+that Strike with a counterattack, its own Attack must not spend an opportunity
+reaction or receive this bonus merely because of the triggering Strike.
+On return the original Strike still has its labels. Check all three observations
+with a same-actor follow-up too; changing actors alone cannot implement the rule.
+
 ## Choosing an attack for a reaction
 
 **[User direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273978455).**

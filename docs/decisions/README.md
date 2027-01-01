@@ -5,6 +5,7 @@ sources explain why the design has its shape. They are not a task list.
 
 | User direction | Consequence |
 |---|---|
+| [Distinguish delegation from handlers](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274365018) | [Observing a trigger](../design/triggers-and-reactions.md#observing-a-command-is-not-calling-it) does not automatically label the handler's work. Sharing an undo boundary is independent of label propagation. |
 | [Require composition before accepting discovery](https://github.com/dilling/dragonblood/issues/29#issuecomment-8274168591) | The [mixed Gatehouse proof](../design/commands.md#discovery-must-compose-with-existing-commands) supplements the isolated trial. Passing both suites missed a split between discoverable and composable commands. |
 | [Resolve costs where they matter](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274075836) | [Invocation context](../design/commands.md#invocation-context-and-costs) describes circumstances, not costs. This replaces the [payment selector proposal](resolution/evidence.md#where-attack-costs-belong). |
 | [Choose among granted attacks for Opportunity Attack](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273978455) | The [reaction](../design/triggers-and-reactions.md#choosing-an-attack-for-a-reaction) reuses the chosen grant. The old direct sword call showed shared resolution but excluded unarmed choices and bypassed the grant's arguments. Tag and context syntax remain proposed. |
