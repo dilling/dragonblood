@@ -46,13 +46,11 @@ example:
   turn: runner
   entities:
     runner:
-      controller: sam
       position: [1, 0]
       grants: [step, stride]
       actions: 3
       speed: 25
     sentry:
-      controller: jo
       position: [0, 0]
       features: [reactive_strike]
       reactions: 1

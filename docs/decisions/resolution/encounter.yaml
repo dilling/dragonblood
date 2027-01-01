@@ -6,11 +6,9 @@ example:
   turn: branna
   entities:
     gm:
-      controller: jo
       grants: [begin_turn, strength_check, damage]
 
     branna:
-      controller: sam
       position: [1, 0]
       hp: 49
       ac: 19
@@ -27,7 +25,6 @@ example:
       features: [extra_attack, martial_training, improved_critical, tactical_mind]
 
     guard:
-      controller: jo
       position: [0, 0]
       hp: 30
       ac: 15
@@ -42,7 +39,6 @@ example:
       features: [martial_training, opportunity_attack]
 
     scout:
-      controller: jo
       position: [2, 0]
       hp: 12
       ac: 13

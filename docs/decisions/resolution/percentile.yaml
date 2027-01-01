@@ -21,5 +21,5 @@ commands:
             values: {tank: tank}
 example:
   entities:
-    crew: {controller: lee, repair: 63, grants: [seal_leak]}
+    crew: {repair: 63, grants: [seal_leak]}
     coolant: {pressure: 3}
