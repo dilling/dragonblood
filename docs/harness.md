@@ -4,7 +4,7 @@
 
 | Role | Entry point | Model | Responsibility |
 | --- | --- | --- | --- |
-| PM | `/pm` | Current session model | Scope agreement, sequencing, tickets, handoffs, acceptance |
+| PM | `/pm` or designer handoff | Current session model; inherits designer model on handoff | Scope agreement, sequencing, tickets, handoffs, acceptance |
 | Designer | `/design` | GPT-6.3 Astra, high | Heavy conceptual design, domain models, architecture, tradeoffs |
 | Quick research | Designer's `researcher-quick` subagent | DeepSeek V4.1 Flash, low | Factual lookups and straightforward summaries |
 | Deep research | Designer's `researcher-deep` subagent | GPT-6.3 Astra, high | Difficult comparisons of complex or conflicting sources |
@@ -59,11 +59,26 @@ PM (primary)
   → designer (child)
       → researcher-quick or researcher-deep (grandchild, leaf)
   → evaluator (child, leaf)
+
+Designer (primary)
+  → pm (child, coordination only; no further delegation)
 ```
 
 The PM may launch only the builder, designer, and evaluator. The builder may
-launch only workers; the designer may launch only researchers. Workers,
+launch only workers; the designer may launch researchers or the PM. Workers,
 researchers, and the evaluator have subagent permission denied.
+
+When the user wants to move from design to project management, the primary
+designer can call `pm` without asking the user to run `/pm`. Pass the issue,
+artifacts, decisions, proposals, open questions and requested outcome explicitly:
+the child starts with fresh context. The designer relays the PM's response;
+this does not switch the primary agent. `/pm` remains the direct entry point
+for ongoing PM-led execution.
+
+Do not bounce a handoff back to the caller. A designer working under a PM
+returns to that PM. A PM working under a designer does not launch children.
+These are role instructions, not separate mode-specific permission rules.
+The PM is not a research lane or a way to expand the research budget.
 Use built-in subagents, not independent-session creation or CLI loops that bypass
 this structure. The setting is experimental; verify behavior after tool upgrades.
 
