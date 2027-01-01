@@ -4,40 +4,43 @@
 definition: gatehouse
 cases:
   change_weapon:
-    issue: {actor: branna, command: greatsword_attack}
-    answers:
-      - {actor: branna, choose: guard}
-      - {actor: branna, stow: true}
-      - {actor: branna, move: [[1, 1]]}
-      - {actor: branna, choose: guard}
-      - {actor: branna, choose: flail}
-    dice: [10, 2, 3, 11, 4]
+    steps:
+      - issue: {actor: branna, command: greatsword_attack}
+        answers: [{actor: branna, choose: guard}]
+        dice: [10, 2, 3]
+        expect: {guard_hp: 21, action: 0, follow_up: 1, main_hand: greatsword}
+      - issue: {actor: branna, command: swap_weapon, replacement: flail}
+        expect: {guard_hp: 21, action: 0, follow_up: 1, main_hand: flail}
+      - issue: {actor: branna, command: flail_attack}
+        answers: [{actor: branna, choose: guard}]
+        dice: [11, 4]
     expect:
-      branna: {position: [1, 1], movement: 25, action: 0, main_hand: flail}
+      branna: {position: [1, 0], movement: 30, action: 0, follow_up: 0, main_hand: flail}
       guard: {hp: 13, reactions: 1}
       attached: {feature: sapped, source: branna, owner: guard}
       attack_grant_source: flail
-    undo:
-      branna: {position: [1, 0], movement: 30, action: 1, main_hand: greatsword}
-      guard: {hp: 30, reactions: 1}
-      absent: [sapped]
+    undo_steps:
+      - {guard_hp: 21, action: 0, follow_up: 1, main_hand: flail, absent: [sapped]}
+      - {guard_hp: 21, action: 0, follow_up: 1, main_hand: greatsword}
+      - {guard_hp: 30, action: 1, follow_up: 0, main_hand: greatsword}
 
   reaction_stops_move:
     given: {branna.hp: 5}
-    issue: {actor: branna, command: greatsword_attack}
-    answers:
-      - {actor: branna, choose: guard}
-      - {actor: branna, stow: true}
-      - {actor: branna, move: [[1, 1], [2, 1]]}
-      - {actor: guard, opportunity_attack: true}
-    dice: [10, 2, 3, 15, 2, 2]
+    steps:
+      - issue: {actor: branna, command: greatsword_attack}
+        answers: [{actor: branna, choose: guard}]
+        dice: [10, 2, 3]
+      - issue: {actor: branna, command: move, route: [[1, 1], [2, 1]]}
+        answers: [{actor: guard, opportunity_attack: true}]
+        dice: [15, 2, 2]
     expect:
       branna: {position: [1, 1], movement: 25, action: 0, hp: 0, immobilized: false}
       guard: {hp: 21, reactions: 0}
-      absent: [main_hand_grant, second_target_prompt, plate_trigger]
+      disabled: [greatsword_attack, unarmed_attack, swap_weapon]
+      absent: [second_target_prompt, plate_trigger]
     undo:
-      branna: {position: [1, 0], movement: 30, action: 1, hp: 5, main_hand: greatsword}
-      guard: {hp: 30, reactions: 1}
+      branna: {position: [1, 0], movement: 30, action: 0, follow_up: 1, hp: 5, main_hand: greatsword}
+      guard: {hp: 21, reactions: 1}
 
   inspiration_on_disadvantage:
     given:
@@ -48,7 +51,6 @@ cases:
       - {actor: branna, choose: guard}
       - {actor: branna, heroic_inspiration: true}
       - {actor: branna, die_index: 0}
-      - {actor: branna, stop: true}
     dice: [8, 17, 2]
     expect:
       original_faces: [8, 17]
@@ -93,7 +95,6 @@ cases:
     issue: {actor: branna, command: unarmed_attack}
     answers:
       - {actor: branna, choose: guard}
-      - {actor: branna, stop: true}
     dice: [10]
     expect:
       guard: {hp: 25}

@@ -33,6 +33,9 @@ example:
       grants: [begin_turn, strength_check, damage, rest]
 
     branna:
+      grants: [swap_weapon]
+      follow_up: 0
+      swap_available: false
       traits: [character, human, fighter, champion, soldier]
       fighter_level: 5
       position: [1, 0]
@@ -128,6 +131,8 @@ fields:
   savage_uses: counter
   speed: integer
   action: counter
+  follow_up: counter
+  swap_available: boolean
   movement: counter
   immobilized: boolean
   reactions: counter
@@ -166,6 +171,12 @@ commands:
         then:
           - set: actor.surge_action
             value: 0
+      - if: has(actor.follow_up)
+        then:
+          - set: actor.follow_up
+            value: 0
+          - set: actor.swap_available
+            value: false
       - if: has(actor.movement)
         then:
           - set: actor.movement
@@ -253,54 +264,63 @@ commands:
       - call: attack
         with: {weapon: weapon}
 
+  # Narrow probe: one swap between two attacks, not general equipment timing.
+  swap_weapon:
+    label: Swap Weapon
+    inputs: {replacement: item}
+    requires: >
+      self == turn and self.hp > 0 and self.follow_up > 0 and self.swap_available
+      and has(self.equipped.main_hand) and replacement in self.inventory
+      and replacement != self.equipped.main_hand and 'weapon' in replacement.tags
+    resolve:
+      - unequip: main_hand
+      - equip: replacement
+        slot: main_hand
+      - set: self.swap_available
+        value: false
+
   attack:
     inputs: {weapon: "item?"}
-    defaults: {count: 1}
+    defaults: {extra: 0}
     requires: >
       self == turn and self.hp > 0
       and (not has(weapon) or weapon == self.equipped.main_hand)
-      and (self.action > 0 or (has(self.surge_action) and self.surge_action > 0))
+      and ((has(self.follow_up) and self.follow_up > 0)
+        or self.action > 0 or (has(self.surge_action) and self.surge_action > 0))
     resolve:
-      - repeat: count
-        while: self.hp > 0
-        resolve:
-          - if: index > 0
+      - choose: target
+        from: entities
+        where: >
+          candidate != self and has(candidate.hp) and candidate.hp > 0
+          and adjacent(self, candidate)
+        allow_stop: true
+      - if: has(self.follow_up) and self.follow_up > 0
+        then:
+          - spend: self.follow_up
+            amount: 1
+          - set: self.swap_available
+            value: false
+        else:
+          - if: has(self.surge_action) and self.surge_action > 0
             then:
-              - offer: move
-          - choose: target
-            from: entities
-            where: >
-              self.hp > 0 and candidate != self and has(candidate.hp) and candidate.hp > 0
-              and adjacent(self, candidate)
-            allow_stop: true
-          - if: index == 0
-            then:
-              - if: has(self.surge_action) and self.surge_action > 0
-                then:
-                  - spend: self.surge_action
-                    amount: 1
-                else:
-                  - spend: self.action
-                    amount: 1
-          - if: has(weapon) and not has(self.equipped.main_hand)
-            then:
-              - choose: drawn
-                from: self.inventory
-                where: "'weapon' in candidate.tags"
-                allow_stop: true
-              - equip: drawn
-                slot: main_hand
-          - if: has(weapon)
-            then:
-              - call: strike
-                with: {weapon: self.equipped.main_hand, target: target}
+              - spend: self.surge_action
+                amount: 1
             else:
-              - call: strike
-                with: {target: target}
-          - if: has(weapon) and index == 0 and count > 1 and self.hp > 0
+              - spend: self.action
+                amount: 1
+          - if: extra > 0
             then:
-              - unequip: main_hand
-                optional: Stow your weapon after the first attack?
+              - set: self.follow_up
+                value: extra
+              - set: self.swap_available
+                value: has(weapon)
+      - if: has(weapon)
+        then:
+          - call: strike
+            with: {weapon: weapon, target: target}
+        else:
+          - call: strike
+            with: {target: target}
 
   strike:
     inputs: {weapon: "item?", target: entity}
@@ -496,8 +516,8 @@ features:
     before: attack
     when: self == command.actor
     resolve:
-      - at_least: args.count
-        value: 2
+      - at_least: args.extra
+        value: 1
 
   martial_training:
     before: strike
