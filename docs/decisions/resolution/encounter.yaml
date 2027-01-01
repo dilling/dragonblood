@@ -2,9 +2,19 @@
 format: 1
 id: gatehouse
 
-sheets:
+# The trait definitions below describe the level-five fixture, not progression.
+traits:
   character:
     grants: [move, unarmed_attack]
+  human:
+    features: [resourceful]
+  fighter:
+    grants: [action_surge, use_second_wind]
+    features: [martial_training, extra_attack, tactical_mind, tactical_shift]
+  champion:
+    features: [improved_critical, remarkable_movement]
+  soldier:
+    features: [savage_attacker, refresh_savage_attacker]
 
 example:
   turn: branna
@@ -13,7 +23,7 @@ example:
       grants: [begin_turn, strength_check, damage, rest]
 
     branna:
-      sheet: character
+      traits: [character, human, fighter, champion, soldier]
       position: [1, 0]
       hp: 49
       max_hp: 49
@@ -30,27 +40,12 @@ example:
       speed: 30
       movement: 30
       immobilized: false
-      grants: [action_surge, use_second_wind]
-      inventory:
-        iron_blade: greatsword
-        chain: flail
-      equipped: {main_hand: iron_blade}
-      features:
-        - extra_attack
-        - martial_training
-        - improved_critical
-        - tactical_mind
-        - tactical_shift
-        - remarkable_movement
-        - greatsword_graze
-        - flail_sap
-        - heroic_inspiration
-        - resourceful
-        - savage_attacker
-        - refresh_savage_attacker
+      inventory: [greatsword, flail]
+      equipped: {main_hand: greatsword}
+      features: [greatsword_graze, flail_sap, heroic_inspiration]
 
     guard:
-      sheet: character
+      traits: [character]
       position: [0, 0]
       hp: 30
       ac: 15
@@ -62,13 +57,12 @@ example:
       immobilized: false
       reactions: 1
       reach: 1
-      inventory:
-        watch_blade: greatsword
-      equipped: {main_hand: watch_blade}
+      inventory: [greatsword]
+      equipped: {main_hand: greatsword}
       features: [martial_training, opportunity_attack]
 
     scout:
-      sheet: character
+      traits: [character]
       position: [2, 0]
       hp: 12
       ac: 13

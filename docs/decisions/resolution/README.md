@@ -1,12 +1,12 @@
 # What should a rules author have to write?
 
-**Draft 7 · 2026-12-31 · [Discovery #1](https://github.com/dilling/dragonblood/issues/1) · not approved for implementation.**
+**Draft 8 · 2026-12-31 · [Discovery #1](https://github.com/dilling/dragonblood/issues/1) · not approved for implementation.**
 
-Start with [the gatehouse encounter](encounter.yaml). Branna uses the `character` sheet and has `iron_blade` equipped. The engine resolves **Unarmed Attack** from the sheet and **Greatsword Attack** from the item. Neither is copied into Branna's authored grants. Compare [the Pathfinder fighter](pathfinder.yaml) and [the level-five audit](level-five.md). These are proposed semantics, not running games or complete published rules.
+Start with [the gatehouse encounter](encounter.yaml). Branna has the `character` trait and a greatsword equipped. The engine resolves **Unarmed Attack** from the trait and **Greatsword Attack** from the item. Neither is copied into Branna's authored grants. Compare [the Pathfinder fighter](pathfinder.yaml) and [the level-five audit](level-five.md). These are proposed semantics, not running games or complete published rules.
 
 | Open | Change to try | Expected difference |
 |---|---|---|
-| [Gatehouse](encounter.yaml) | Remove `extra_attack`, then unequip Branna's sword | First lose the second target choice, then lose Greatsword Attack. Unarmed Attack remains. |
+| [Gatehouse](encounter.yaml) | Remove `champion` from Branna, then unequip her sword | First lose Improved Critical and its associated movement, then lose Greatsword Attack. Unarmed Attack remains. |
 | [Turn cases](turn-cases.yaml) | Follow the first two sequences side by side | The first finishes with a flail hit. In the second a reaction stops Branna before she draws it. Both undo as one Attack. |
 | [Pathfinder](pathfinder.yaml) and [D&D](encounter.yaml) | Move from `[1,0]` to `[1,1]` | Same displacement. Stride can provoke; Step and ordinary D&D movement here do not. |
 | [Percentile](percentile.yaml) and [live edit](edit.yaml) | Give the crew +5 on future repairs | Change a rule and initialize a field without reinterpreting any prior roll. |
@@ -21,16 +21,16 @@ The user wants a Blood engine targeting browser Wasm, a square grid, editable co
 
 ### Expected output of command discovery at the gatehouse
 
-The YAML is authored input, not a dump of resolved runtime state. At game initialization resolve sheet references, actor-specific grants and equipped instances against the active definition. For each actor, derive available commands, bound arguments and availability reasons. Do not write this projection back into the sheet or treat it as independent history. Recompute after relevant state changes, edits, restoration and undo. A fresh load and replay to the same state must yield the same catalog.
+The YAML is authored input, not a dump of resolved runtime state. At game initialization resolve traits, actor-specific grants and equipped items against the active definition. Derive available commands, bound arguments and availability reasons. Do not write this projection back into the character or treat it as independent history. Recompute after relevant state changes, edits, restoration and undo. A fresh load and replay to the same state must yield the same catalog.
 
 | Selected actor | Direct commands and caller-supplied inputs at setup |
 |---|---|
 | `gm` | `begin_turn(actor)`, `strength_check(subject, dc)`, `damage(target, amount)`, `rest(subject, long_rest)` |
-| `guard` | `move(route)`, `unarmed_attack()`, `greatsword_attack()` from `watch_blade`; disabled out of turn |
+| `guard` | `move(route)`, `unarmed_attack()`, `greatsword_attack()` from the guard's greatsword; disabled out of turn |
 | `scout` | `move(route)`, `unarmed_attack()`, `test_balance()`; disabled out of turn |
-| `branna` | `move(route)`, `unarmed_attack()` from the sheet; `action_surge()`, `use_second_wind()` from Branna; `greatsword_attack()` from `iron_blade` |
+| `branna` | `move(route)`, `unarmed_attack()` from `character`; `action_surge()`, `use_second_wind()` from `fighter`; `greatsword_attack()` from her greatsword |
 
-Carrying `chain` does not expose Flail Attack. Equipping it instead of `iron_blade` replaces only the weapon grant. Neither having a weapon in hand nor losing it changes the sheet grant. Spending the action can **disable** both attacks without **removing** either grant. Follow delegated prerequisites during discovery when statically bound: both attack commands call `attack`, and neither grants a free second action. `attack` and `strike` themselves have no direct grant.
+Carrying a flail does not expose Flail Attack. Equipping it instead of the greatsword replaces only the weapon grant. Spending the action can **disable** both attacks without **removing** either grant. Follow delegated prerequisites during discovery when statically bound: both attack commands call `attack`, and neither grants a free second action. `attack` and `strike` themselves have no direct grant.
 
 Never combine catalogs. Even a GM playing the guard cannot issue `damage` as the guard. Branna cannot override the bound weapon, submit `count: 99`, or invoke `strike` by guessing its name. The plate has a feature but no direct grants. Neither `ability_check` nor `strike` appears in any starting catalog. Adding `ability_check` to `gm.grants` would expose its three inputs without touching its definition.
 
@@ -75,13 +75,27 @@ Names below describe behavior, not a Blood ABI. The trusted host checks current 
 
 One decision produces one durable prompt `{prompt_id, actor, choices, revision}`, regardless of how many people receive it. Accept the first valid answer atomically. A different request against a consumed prompt is stale; retrying the winning request returns its receipt. If nobody is available, keep the prompt pending until answered or cancelled. Host reassignment does not invalidate a prompt; undo never restores revoked access. The host can correlate request IDs with people for audit without feeding identities into rules.
 
-### Grants, items and delegation
+### Traits and inventory
 
-* `sheet: character` references a game-defined entry in `sheets`. This draft composes grants only, not a general inheritance or field-override model. Missing sheet or command references fail validation. Sheet grants carry the sheet ID as source and are scoped to the actor. Actors without a sheet receive no implicit commands. There is no engine-defined list of intrinsic actions.
+```yaml
+traits: [character, human, fighter, champion, soldier]
+inventory: [greatsword, flail]
+equipped: {main_hand: greatsword}
+```
+
+**Traits compose, they don't inherit.** Each entry references the current game's `traits` catalog. A trait contributes ordinary grants and features. No parent chain, field overrides, special engine code or implied traits: `champion` does not silently add `fighter`. The listed order has no effect. The two games can give `fighter` different meanings. The D&D fixture describes one level, not every Fighter's progression. Keep individual selections such as weapon masteries on the actor. Item and movement `tags` remain labels with no automatic grants.
+
+Reject unknown or repeated trait IDs. Identical feature references and identical command grants from multiple traits or the actor apply once; retain every contributing source for explanation. Removing one source does not remove the capability until the last source is gone. Reject conflicting bindings for the same actor command rather than using list order. Independently attached effects and grants bound to different item instances remain distinct.
+
+**A name in `inventory` is a definition reference, not a new name for a copy.** Each occurrence gives this owner one copy. `equipped` selects from that inventory; it never creates a second copy. Reject unknown definitions, missing inventory entries and assignments exceeding the available copies. Identical copies need no names: with `[dagger, dagger]` and `main_hand: dagger`, bind the first available copy in declaration order at initialization. For multiple slots, process slot IDs in sorted order. This shorthand is for interchangeable starting copies only.
+
+The engine assigns stable instance IDs once and records the starting bindings. Runtime prompts, transfers, grants and effects refer to those IDs; never rematch by index, name or current list order on replay or rule edits. Changing the shared greatsword to `2d8` changes future rolls for both owners, not ownership, equipment or past facts. Separate instance state is still possible. Authoring a particular pre-enchanted copy among identical starting items is not defined by this shorthand.
+
+### Grants and delegation
+
 * `item?` means an optional typed item input. Omission is distinct from a missing required input. `has(weapon)` tests presence; absent optional values cannot be dereferenced. In the D&D example Unarmed Attack delegates without a weapon even while armed, while each weapon command passes its own bound instance. No synthetic item, inferred weapon, or automatic fallback.
 * `grants: [move]` is shorthand for a list containing `{command: move}`. A grant may bind declared inputs via `with`. Resolve those expressions against the granting actor (`self`) and granting object (`source`), not caller data. The catalog omits bound inputs. Reject unknown, extra, missing or rebound inputs, and grants that lack required actor fields or item properties.
-* `inventory` maps unique instance IDs to live item definitions. `equipped` maps slots to owned instance IDs. A slot lookup returns the instance, not its name. Reject dangling references, duplicate ownership and duplicate slot assignment in this fixture. Possession alone does not grant Attack. Compute grants from current equipment at load and after each change; do not keep a second list of item-granted commands on the actor.
-* A grant is identified by actor, source kind and ID (sheet, actor or item instance), and command ID. Reject duplicates on the same source. Preserve multiple sources instead of choosing one implicitly. A weapon attack validates its initiating weapon at entry and each weapon strike validates the current weapon. Stowing invalidates the old grant for future requests; it does not invalidate the ongoing Attack. A definition edit from `2d6` to `2d8` updates both swords for subsequent rolls, not prior facts. Instance identity, ownership and compatible effects survive. Separate definitions can represent deliberate divergence; no implicit copying or deep merging.
+* A grant is identified by actor, command ID and, for equipment, the instance ID. Reject duplicate declarations on a single source. Record the contributing traits or actor on each intrinsic grant. A slot lookup returns an instance, not a string. Weapon attacks validate the initiating weapon at entry and each strike validates the current weapon. Stowing invalidates the old grant for future requests, not the ongoing Attack.
 * `call` references a fixed command ID, never user-selected code. It does **not** require a second grant. It **does** enforce the callee's schema, `requires`, triggers and costs. A caller passes only the explicit `with` arguments. Normal calls retain the actor. A call from a feature uses its owner as actor: the guard strikes with its own weapon using its own proficiency, not Branna's. The originating actor, grant and root command remain in the audit trail. Returning restores the caller's context.
 * Validation rejects recursive command calls, unknown IDs and incompatible bindings before activation. A missing grant denies a direct request before any roll or spending. A failed nested precondition aborts the staged root, except for explicit normal stops. Neither command names nor source labels confer authority.
 

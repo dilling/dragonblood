@@ -2,9 +2,11 @@
 # Runner's turn; sentry has already taken a turn and has a reaction available.
 format: 1
 id: pathfinder
-sheets:
+traits:
   character:
     grants: [step, stride, unarmed_attack]
+  fighter:
+    features: [reactive_strike]
 
 fields:
   actions: counter
@@ -203,7 +205,7 @@ example:
   entities:
     gm: {grants: [begin_round, begin_turn]}
     runner:
-      sheet: character
+      traits: [character]
       position: [1, 0]
       strength_mod: 2
       unarmed_proficiency: 7
@@ -214,12 +216,12 @@ example:
       hp: 65
       ac: 23
     sentry:
-      sheet: character
+      traits: [character, fighter]
       position: [0, 0]
       grants: [vicious_swing]
-      inventory: {gate_blade: greatsword}
-      equipped: {main_hand: gate_blade}
-      features: [reactive_strike, sword_specialization, recover_flourish]
+      inventory: [greatsword]
+      equipped: {main_hand: greatsword}
+      features: [sword_specialization, recover_flourish]
       hp: 60
       ac: 22
       speed: 25

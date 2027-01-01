@@ -4,27 +4,27 @@
 definition: gatehouse
 cases:
   change_weapon:
-    issue: {actor: branna, command: greatsword_attack, source: iron_blade}
+    issue: {actor: branna, command: greatsword_attack}
     answers:
       - {actor: branna, choose: guard}
       - {actor: branna, stow: true}
       - {actor: branna, move: [[1, 1]]}
       - {actor: branna, choose: guard}
-      - {actor: branna, choose: chain}
+      - {actor: branna, choose: flail}
     dice: [10, 2, 3, 11, 4]
     expect:
-      branna: {position: [1, 1], movement: 25, action: 0, main_hand: chain}
+      branna: {position: [1, 1], movement: 25, action: 0, main_hand: flail}
       guard: {hp: 13, reactions: 1}
       attached: {feature: sapped, source: branna, owner: guard}
-      attack_grant_source: chain
+      attack_grant_source: flail
     undo:
-      branna: {position: [1, 0], movement: 30, action: 1, main_hand: iron_blade}
+      branna: {position: [1, 0], movement: 30, action: 1, main_hand: greatsword}
       guard: {hp: 30, reactions: 1}
       absent: [sapped]
 
   reaction_stops_move:
     given: {branna.hp: 5}
-    issue: {actor: branna, command: greatsword_attack, source: iron_blade}
+    issue: {actor: branna, command: greatsword_attack}
     answers:
       - {actor: branna, choose: guard}
       - {actor: branna, stow: true}
@@ -36,14 +36,14 @@ cases:
       guard: {hp: 21, reactions: 0}
       absent: [main_hand_grant, second_target_prompt, plate_trigger]
     undo:
-      branna: {position: [1, 0], movement: 30, action: 1, hp: 5, main_hand: iron_blade}
+      branna: {position: [1, 0], movement: 30, action: 1, hp: 5, main_hand: greatsword}
       guard: {hp: 30, reactions: 1}
 
   inspiration_on_disadvantage:
     given:
       branna.inspiration: 1
       effects.sap_probe: {feature: sapped, owner: branna, source: guard}
-    issue: {actor: branna, command: greatsword_attack, source: iron_blade}
+    issue: {actor: branna, command: greatsword_attack}
     answers:
       - {actor: branna, choose: guard}
       - {actor: branna, heroic_inspiration: true}
@@ -97,8 +97,8 @@ cases:
     dice: [10]
     expect:
       guard: {hp: 25}
-      branna: {action: 0, main_hand: iron_blade, savage_uses: 1}
+      branna: {action: 0, main_hand: greatsword, savage_uses: 1}
       absent: [weapon_damage_roll, stow_prompt, savage_attacker_prompt]
     undo:
       guard: {hp: 30}
-      branna: {action: 1, main_hand: iron_blade}
+      branna: {action: 1, main_hand: greatsword}
