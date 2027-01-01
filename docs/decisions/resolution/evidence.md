@@ -74,8 +74,8 @@ an answer changes; do not create a parallel delivery plan here.
 
 Static inspection, 2027-01-01. In the old [Rust evaluator](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/expression.rs#L548-L667),
 `and`/`or` and `if` evaluate only needed operands. Preserve that property.
-Two other behaviors deserve explicit replacement in the [proposed expression
-contract](../../design/expressions.md#worked-example-triage):
+Two other behaviors are superseded by the [agreed expression
+contract](../../design/expressions.md#one-expression-language):
 
 * `has(x)` tested a resolved number against zero. A port of a test for remaining
   uses should compare the count with zero, not ask whether the field exists.

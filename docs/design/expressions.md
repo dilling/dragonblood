@@ -4,6 +4,31 @@
 compute values. Commands and effects, not expressions, perform changes, rolls,
 questions and calls.
 
+## One expression language
+
+**[Agreed](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273811094).**
+Authors learn one syntax and one set of evaluation rules. Discovery, command
+prerequisites, candidate filters, derived fields, trait and feature conditions,
+roll modifiers, costs, state updates and expiry all use that language. A context
+may supply different names or require a particular result type. It cannot change
+operator meanings, conversions, rounding, presence tests or error semantics.
+In particular:
+
+* `has(path)` tests presence. A field containing `0` or `false` is present.
+  Ask `self.uses > 0` to check a balance, not `has(self.uses)`.
+* Division preserves the exact quotient until explicitly rounded. A destination
+  requiring an integer rejects a fractional result rather than rounding for the
+  author. `floor(-1 / 2)` is −1.
+
+**Consistency check.** With the same subject and state, evaluate
+`self.hp < self.max_hp / 2` as a derived boolean, a command prerequisite and
+a feature condition. All three must be true at 2/5 and false at 2/4. Discovery
+and issuance must agree at the same revision. A roll bonus and an integer field
+must both reject `5 / 2` and accept `floor(5 / 2)` as 2. An expiry predicate
+can observe a later state; that changes its inputs, not the language.
+
+## Authoring and bindings
+
 **Proposed notation.** A declaration key, command reference or label is literal.
 `requires`, `when`, input bindings, formulas and right-hand values contain
 expressions. YAML quotes protect syntax; quotes *inside* an expression denote
@@ -42,7 +67,7 @@ whose runtime divisor becomes zero aborts the root without a partial commit.
 
 ## Worked example: triage
 
-**Proposed semantics.** In [this original ruleset](../decisions/resolution/triage.yaml)
+**Worked example.** In [this original ruleset](../decisions/resolution/triage.yaml)
 a medic can spend one supply to restore 1 HP to someone strictly below half
 their maximum. Zero HP is a valid treatment target here. This is not a ruling
 on death or healing in another game.
@@ -105,8 +130,8 @@ it wants a floor of zero. A resource spend instead fails on insufficient funds.
 The [Rust comparison](../decisions/resolution/evidence.md#expression-compatibility)
 explains why old formulas need semantic review. Retaining fractions is more
 expressive than integer-only division but requires bounded intermediate values
-and deterministic overflow behavior. An alternative is to require an explicit
-rounded quotient everywhere and use separate ratio comparisons.
+and deterministic overflow behavior. Requiring separate ratio comparisons was
+rejected in favor of using the ordinary division operator consistently.
 
 **Open.** Concrete numeric representation, intermediate limits, full grammar,
 supported collection types and how much optional-field safety to prove before
