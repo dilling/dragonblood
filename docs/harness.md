@@ -5,7 +5,7 @@
 | Role | Entry point | Model | Responsibility |
 | --- | --- | --- | --- |
 | PM | `/pm` or designer handoff | GPT-6.2 Sol, medium | Scope agreement, sequencing, tickets, handoffs, acceptance |
-| Designer | `/design` | GPT-6.2 Sol, high | Heavy conceptual design, domain models, architecture, tradeoffs |
+| Designer | `/design` | GPT-6.2 Sol, high | Conceptual design, architecture, tradeoffs and continuous specification maintenance |
 | Quick research | Designer's `researcher-quick` subagent | DeepSeek V4.1 Flash, low | Factual lookups and straightforward summaries |
 | Deep research | Designer's `researcher-deep` subagent | GPT-6.3 Astra, high | Difficult comparisons of complex or conflicting sources |
 | Builder | `/implement` or `/swarm` | GPT-6.2 Sol, high | Implementation planning, worker coordination, integration |
@@ -46,7 +46,7 @@ on its issue; configuration loading alone does not demonstrate an improvement.
 ## Execution path
 
 1. PM agrees the outcome and ticket readiness with the user.
-2. Designer resolves conceptual questions and records approved decisions.
+2. Designer resolves conceptual questions against the living specification and records changes as agreed.
 3. Builder implements directly or dispatches bounded workers.
 4. Builder integrates and runs checks on the combined result.
 5. A fresh evaluator checks that revision against the acceptance criteria.
@@ -92,6 +92,21 @@ These are role instructions, not separate mode-specific permission rules.
 The PM is not a research lane or a way to expand the research budget.
 Use built-in subagents, not independent-session creation or CLI loops that bypass
 this structure. The setting is experimental; verify behavior after tool upgrades.
+
+## Designer specification ownership
+
+Design work also happens independently of the execution path above. The Designer
+maintains `docs/design/` by topic and `docs/decisions/` for rationale, sources
+and supporting examples. Record substantive agreements as they happen, including
+revisions to earlier decisions. Do not wait for delivery planning. Keep proposed
+semantics and open questions visibly separate from agreed design and observed
+implementation. The PM owns how to divide and sequence delivery, not which design
+details get preserved.
+
+A design handoff links the relevant sections and reviewable revision, identifies
+unresolved questions and says whether the changes are on main. If an update is
+blocked, name the uncaptured decision and blocker. A conversation, issue summary
+or test result does not replace the specification.
 
 ## Designer research
 
