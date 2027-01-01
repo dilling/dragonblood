@@ -1,11 +1,12 @@
 # What should a rules author have to write?
 
-**Draft 8 · 2026-12-31 · [Discovery #1](https://github.com/dilling/dragonblood/issues/1) · not approved for implementation.**
+**Draft 9 · 2026-12-31 · [Discovery #1](https://github.com/dilling/dragonblood/issues/1) · not approved for implementation.**
 
 Start with [the gatehouse encounter](encounter.yaml). Branna has the `character` trait and a greatsword equipped. The engine resolves **Unarmed Attack** from the trait and **Greatsword Attack** from the item. Neither is copied into Branna's authored grants. Compare [the Pathfinder fighter](pathfinder.yaml) and [the level-five audit](level-five.md). These are proposed semantics, not running games or complete published rules.
 
 | Open | Change to try | Expected difference |
 |---|---|---|
+| [Progression cases](progression.md) | Compare Fighter 1, 2 and 5 with an exhausted Fighter 5 | Action Surge is absent at 1, granted at 2 and still granted but disabled when spent. |
 | [Gatehouse](encounter.yaml) | Remove `champion` from Branna, then unequip her sword | First lose Improved Critical and its associated movement, then lose Greatsword Attack. Unarmed Attack remains. |
 | [Turn cases](turn-cases.yaml) | Follow the first two sequences side by side | The first finishes with a flail hit. In the second a reaction stops Branna before she draws it. Both undo as one Attack. |
 | [Pathfinder](pathfinder.yaml) and [D&D](encounter.yaml) | Move from `[1,0]` to `[1,1]` | Same displacement. Stride can provoke; Step and ordinary D&D movement here do not. |
@@ -79,11 +80,14 @@ One decision produces one durable prompt `{prompt_id, actor, choices, revision}`
 
 ```yaml
 traits: [character, human, fighter, champion, soldier]
+fighter_level: 5
 inventory: [greatsword, flail]
 equipped: {main_hand: greatsword}
 ```
 
-**Traits compose, they don't inherit.** Each entry references the current game's `traits` catalog. A trait contributes ordinary grants and features. No parent chain, field overrides, special engine code or implied traits: `champion` does not silently add `fighter`. The listed order has no effect. The two games can give `fighter` different meanings. The D&D fixture describes one level, not every Fighter's progression. Keep individual selections such as weapon masteries on the actor. Item and movement `tags` remain labels with no automatic grants.
+**Traits compose, they don't inherit.** Each entry references the current game's `traits` catalog. No parent chain, field overrides, special engine code or implied traits: `champion` does not silently add `fighter`. The listed order has no effect. Item and movement `tags` remain labels with no automatic grants.
+
+**The ruleset decides progression.** A trait's `requires` validates a chosen trait. Its `grants` and `features` always apply. Each optional `provides` entry adds grants and features if its `when` expression is true; apply **all** matches, not just the last. `self.traits` is the explicit set of selected IDs, empty if omitted. `fighter_level`, `level` and `repair` are ordinary fields, not reserved names. See the [contract and boundary examples](progression.md).
 
 Reject unknown or repeated trait IDs. Identical feature references and identical command grants from multiple traits or the actor apply once; retain every contributing source for explanation. Removing one source does not remove the capability until the last source is gone. Reject conflicting bindings for the same actor command rather than using list order. Independently attached effects and grants bound to different item instances remain distinct.
 
@@ -156,7 +160,7 @@ Verification target: same fixtures, injected draws and choices yield the same or
 ## Limits and questions for review
 
 * Both examples resolve a movement-triggered strike. Both assume visible enemies, ordinary voluntary land movement, clear terrain and one-cell reach. PF Step also excludes difficult terrain; neither fixture covers forced movement, non-displacing move actions, terrain prices or diagonal distance rules. [PF Step](https://2e.aonprd.com/Actions.aspx?ID=2304), [Stride](https://2e.aonprd.com/Actions.aspx?ID=2305), [timing](https://2e.aonprd.com/Rules.aspx?ID=2355), [Reactive Strike](https://2e.aonprd.com/Actions.aspx?ID=2256), [D&D Opportunity Attacks](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game#OpportunityAttacks). PF's square-exit trigger is modeled at the before boundary here, not a claim of identical timing text.
-* The fighter fixtures use chosen level-five values, not progression rules. [The coverage audit](level-five.md) distinguishes demonstrated sequences from unsupported combinations such as starting unarmed and drawing for the first attack.
+* The fighter fixtures cover selected progression rules through level five, not complete character creation. [The coverage audit](level-five.md) distinguishes demonstrated sequences from unsupported combinations such as starting unarmed and drawing for the first attack.
 * How should several actors order simultaneous reactions? Draft assumes compatible instances follow the active definition. Inline definitions and editing an individual instance into a distinct definition still need authoring examples.
 * Triggers now depend on command and event names. Renaming or inlining `ability_check` must flag affected features at validation. Which proposed event fields, if any, should rules be able to adjust or prevent before application?
 

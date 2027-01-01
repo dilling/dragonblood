@@ -2,16 +2,26 @@
 format: 1
 id: gatehouse
 
-# The trait definitions below describe the level-five fixture, not progression.
+# Selected single-class Fighter rules through level five.
 traits:
   character:
     grants: [move, unarmed_attack]
   human:
     features: [resourceful]
   fighter:
-    grants: [action_surge, use_second_wind]
-    features: [martial_training, extra_attack, tactical_mind, tactical_shift]
+    requires: >
+      self.fighter_level >= 1 and self.fighter_level <= 5
+      and self.second_wind <= self.second_wind_max
+    grants: [use_second_wind]
+    features: [martial_training]
+    provides:
+      - when: self.fighter_level >= 2
+        grants: [action_surge]
+        features: [tactical_mind, recover_surge]
+      - when: self.fighter_level >= 5
+        features: [extra_attack, tactical_shift]
   champion:
+    requires: "'fighter' in self.traits and self.fighter_level >= 3"
     features: [improved_critical, remarkable_movement]
   soldier:
     features: [savage_attacker, refresh_savage_attacker]
@@ -24,12 +34,12 @@ example:
 
     branna:
       traits: [character, human, fighter, champion, soldier]
+      fighter_level: 5
       position: [1, 0]
       hp: 49
       max_hp: 49
       ac: 17
       strength: 18
-      proficiency: 3
       second_wind: 3
       surge: 1
       surge_action: 0
@@ -50,7 +60,7 @@ example:
       hp: 30
       ac: 15
       strength: 14
-      proficiency: 2
+      fixed_proficiency: 2
       action: 1
       speed: 30
       movement: 30
@@ -68,7 +78,7 @@ example:
       ac: 13
       dexterity: 13
       strength: 10
-      proficiency: 2
+      fixed_proficiency: 2
       action: 1
       speed: 30
       movement: 30
@@ -108,7 +118,8 @@ fields:
   ac: integer
   strength: integer
   dexterity: integer
-  proficiency: integer
+  fighter_level: integer
+  fixed_proficiency: integer
   second_wind: counter
   surge: counter
   surge_action: counter
@@ -123,6 +134,8 @@ fields:
   reach: integer
 
 derived:
+  proficiency: "if('fighter' in self.traits, if(self.fighter_level >= 5, 3, 2), self.fixed_proficiency)"
+  second_wind_max: "if(self.fighter_level >= 4, 3, 2)"
   strength_mod: floor((self.strength - 10) / 2)
   dexterity_mod: floor((self.dexterity - 10) / 2)
 
@@ -169,11 +182,12 @@ commands:
   # Fighter recovery. Resourceful listens for a completed Long Rest.
   rest:
     inputs: {subject: entity, long_rest: boolean}
+    requires: "'fighter' in subject.traits"
     resolve:
-      - set: subject.surge
-        value: 1
+      - let: capacity
+        value: subject.second_wind_max
       - set: subject.second_wind
-        value: "if(long_rest, 3, min(3, subject.second_wind + 1))"
+        value: "if(long_rest, capacity, min(capacity, subject.second_wind + 1))"
 
   action_surge:
     requires: self == turn and self.hp > 0 and self.surge > 0 and self.surge_action == 0
@@ -191,7 +205,7 @@ commands:
       - spend: self.second_wind
         amount: 1
       - roll: d10
-        bonuses: {fighter_level: 5}
+        bonuses: {fighter_level: self.fighter_level}
         as: healing
       - set: self.hp
         value: min(self.max_hp, self.hp + healing.total)
@@ -376,6 +390,13 @@ commands:
         bonuses: {dexterity: self.dexterity_mod}
 
 features:
+  recover_surge:
+    after: rest
+    when: self == args.subject
+    resolve:
+      - set: self.surge
+        value: 1
+
   resourceful:
     after: rest
     when: self == args.subject and args.long_rest and self.inspiration == 0

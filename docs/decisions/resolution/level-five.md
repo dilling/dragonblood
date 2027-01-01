@@ -1,6 +1,8 @@
 # Level-five fighters: where the model holds and where it breaks
 
-Draft 8 · 2026-12-31 · [#1](https://github.com/dilling/dragonblood/issues/1) · design evidence, not system certification or agreed release scope.
+Draft 9 · 2026-12-31 · [#1](https://github.com/dilling/dragonblood/issues/1) · design evidence, not system certification or agreed release scope.
+
+[Progression cases](progression.md) distinguish automatic gains from build choices and current resource balances.
 
 Read [Branna](encounter.yaml) and [the sentry](pathfinder.yaml) side by side. Both swing greatswords. One command can buy **two attacks for one action**, **one attack for two actions**, or **one attack for a reaction**. Counting command calls cannot determine costs, number of rolls or how many attacks count toward a penalty. Each ruleset makes those decisions at the call site. The engine supplies neither an Attack action nor a d20 success rule.
 

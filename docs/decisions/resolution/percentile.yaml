@@ -1,6 +1,11 @@
 # Original non-d20 control. No character classes, initiative, HP, or movement.
 format: 1
 id: station
+traits:
+  technician:
+    provides:
+      - when: self.repair >= 50
+        grants: [seal_leak]
 fields:
   repair: integer
   pressure: counter
@@ -21,5 +26,5 @@ commands:
             values: {tank: tank}
 example:
   entities:
-    crew: {repair: 63, grants: [seal_leak]}
+    crew: {traits: [technician], repair: 63}
     coolant: {pressure: 3}

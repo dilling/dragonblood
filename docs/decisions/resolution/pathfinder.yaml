@@ -6,9 +6,18 @@ traits:
   character:
     grants: [step, stride, unarmed_attack]
   fighter:
+    requires: self.level >= 1 and self.level <= 5
     features: [reactive_strike]
+  sword_mastery:
+    requires: "'fighter' in self.traits and self.level >= 5"
+    features: [sword_specialization]
+  vicious_swing:
+    requires: "'fighter' in self.traits"
+    grants: [vicious_swing]
+    features: [recover_flourish]
 
 fields:
+  level: integer
   actions: counter
   speed: integer
   reactions: counter
@@ -16,11 +25,14 @@ fields:
   hp: counter
   ac: integer
   strength_mod: integer
-  sword_proficiency: integer
-  unarmed_proficiency: integer
+  fixed_unarmed_proficiency: integer
   unarmed_damage: dice
   attacks: counter
   flourish: counter
+
+derived:
+  sword_proficiency: "self.level + if('sword_mastery' in self.traits, 6, 4)"
+  unarmed_proficiency: "if('fighter' in self.traits, self.level + 4, self.fixed_unarmed_proficiency)"
 
 items:
   greatsword:
@@ -208,7 +220,7 @@ example:
       traits: [character]
       position: [1, 0]
       strength_mod: 2
-      unarmed_proficiency: 7
+      fixed_unarmed_proficiency: 7
       unarmed_damage: 1d4
       attacks: 0
       actions: 3
@@ -216,18 +228,15 @@ example:
       hp: 65
       ac: 23
     sentry:
-      traits: [character, fighter]
+      traits: [character, fighter, sword_mastery, vicious_swing]
+      level: 5
       position: [0, 0]
-      grants: [vicious_swing]
       inventory: [greatsword]
       equipped: {main_hand: greatsword}
-      features: [sword_specialization, recover_flourish]
       hp: 60
       ac: 22
       speed: 25
       strength_mod: 4
-      sword_proficiency: 11
-      unarmed_proficiency: 9
       unarmed_damage: 1d4
       actions: 0
       attacks: 2
