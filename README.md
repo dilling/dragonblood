@@ -64,10 +64,10 @@ Work is organized as **milestone → deliverable → task**, moving through
 | Command | Purpose |
 | --- | --- |
 | `/pm` | Project coordination and decisions |
-| `/design` | Conceptual design with GPT-6.3 Astra high and optional [quick or deep read-only research](docs/harness.md#designer-research) |
-| `/implement` | Bounded implementation with the flagship builder |
+| `/design` | Conceptual design with the [configured Designer](docs/harness.md#roles-and-model-routing) and optional [quick or deep read-only research](docs/harness.md#designer-research) |
+| `/implement` | Bounded implementation with the [configured Builder](docs/harness.md#roles-and-model-routing) |
 | `/swarm` | Builder-coordinated DeepSeek workers; default 4 active / 4 total |
-| `/evaluate` | Fresh independent flagship evaluation |
+| `/evaluate` | Fresh independent evaluation |
 
 Supply an issue and relevant context with each execution command. Model references
 are centralized in `opencode.json`. Large batches are supported as an operating
