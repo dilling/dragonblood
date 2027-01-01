@@ -46,10 +46,11 @@ miss. A tie hits. The runner has one parry, raising defense from 15 to 18 for
 chosen to isolate timing, not a D&D or Pathfinder ruling.
 
 There are three distinct questions: **who goes first**, **who decides whether
-to react**, and **when do we know the outcome**? For this example the GM orders
-competing intercepts, each defender chooses for itself, and the runner decides
-whether to parry after seeing a would-be hit but before damage. The GM ordering
-policy is a test assumption, not implicit engine authority or settled YAML syntax.
+to react**, and **when do we know the outcome**? It is the runner's turn.
+Under the [turn-controller default](triggers-and-reactions.md#competing-reactions),
+the runner's player orders the offers, each defender chooses for itself, and
+the runner decides whether to parry after seeing a would-be hit but before damage.
+The example assumes both defenders are known and both elect to attack.
 
 ```text
 issue runner.move([ [2,0] ])
@@ -80,7 +81,7 @@ Prompt delivery, a proposed crossing and eligibility scans are not displacements
 
 | Order | Resolved facts | N/S/R | Runner HP / movement / position |
 |---|---|---|---|
-| 1 | GM selects North then South | 1/1/1 | 6 / 10 / `[1,0]` |
+| 1 | Runner's controller orders North then South | 1/1/1 | 6 / 10 / `[1,0]` |
 | 2 | North accepts; North spends; North rolls 16 | 0/1/1 | 6 / 10 / `[1,0]` |
 | 3 | Runner accepts; runner spends; defense +3; North misses | 0/1/0 | 6 / 10 / `[1,0]` |
 | 4 | South accepts; South spends; South rolls 16 | 0/0/0 | 6 / 10 / `[1,0]` |
@@ -102,7 +103,8 @@ replays the facts without another order decision.
 |---|---|
 | Runner declines the first parry | North deals 6. No South prompt, roll, spend, crossing charge or arrival. Runner and South retain their reactions. Move succeeds with a stopped route. |
 | North declines | No North spend or roll. South can still intercept. A parry against South can prevent all damage. |
-| South goes first; runner still parries the first 16 | South misses. North hits for 6. Both defenders spent; runner stays at `[1,0]` with 10 movement. Ordering matters even with identical draws. |
+| Computer orders for the runner; established initiative puts South first; runner still parries the first 16 | No ordering prompt. South misses. North hits for 6. Both defenders spent; runner stays at `[1,0]` with 10 movement. The same order chosen by a human gives the same outcome. |
+| Both defenders automated, runner's turn controlled by a player | Still ask the runner's player to order the offers. Automating the defenders does not automate the turn controller. |
 | North rolls 14 instead | No parry offered on the miss. A parry is still available against South's 16. |
 | North rolls 18 and runner parries | The tie hits even after payment. Do not refund the parry or offer South an intercept. |
 | A nested effect displaces the runner before exit | Keep the new position, abandon the stale proposal and skip further intercepts for it. Never teleport back to the planned origin. |

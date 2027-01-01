@@ -1,4 +1,6 @@
 # Original timing probe, not a published game. One root: runner moves to [2,0].
+# Runner's controller orders the offers. Automated variant: South precedes North
+# in established initiative order (test input, not new initiative syntax).
 format: 1
 id: mountain_pass
 
@@ -10,8 +12,8 @@ fields:
   force: integer
 
 example:
+  turn: runner
   entities:
-    gm: {}
     runner:
       position: [1, 0]
       grants: [move]

@@ -12,6 +12,7 @@ sources explain why the design has its shape. They are not a task list.
 | [Authored versus resolved state](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270745957) · [inventory and trait preference](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270811234) | Derive available commands. Do not require aliases for ordinary possessions. |
 | [Levels](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270869438) · [spells](https://github.com/dilling/dragonblood/issues/1#issuecomment-8271079247) | The game defines progression and casting, not the engine. |
 | [Linear history and simultaneous outcomes](https://github.com/dilling/dragonblood/issues/1#issuecomment-8271255669) | Preserve applicable effects for the simultaneous group. The grouping mechanism is proposed. |
+| [Turn controller orders simultaneous effects](https://github.com/dilling/dragonblood/issues/18#issuecomment-8273367580) | Replaces [player-owned reactions first](https://github.com/dilling/dragonblood/issues/18#issuecomment-8273343936) to follow 2024 turn authority. Initiative automates that decision only when the computer makes it. Ordering is not permission to spend another actor's reaction. |
 | [Native package boundary](https://github.com/dilling/dragonblood/issues/1#issuecomment-8271406859) | Native Blood is the current target. Browser Wasm is a host/deployment direction, not an engine requirement. |
 
 The [authoring examples and investigations](resolution/README.md) originate in
