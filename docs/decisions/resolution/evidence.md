@@ -86,6 +86,24 @@ keeps the shared command as the decision point but lets several rules interpret
 the same circumstance independently, even if nothing is spent. This
 extends the offer design, not the current native trial.
 
+### Agent tool selection
+
+At Rust `463445c`, the [engine](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/command_runtime.rs#L983-L1040)
+returned role-specific command names and named argument specs. The
+[tool builder](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_agent/src/command_schema.rs#L210-L237)
+generated a tool per command plus `unsupported`. The [parameter schemas](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_agent/src/command_schema.rs#L322-L427)
+required the declared keys and rejected extras. Character enums used
+[all character IDs](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_agent/src/command_schema.rs#L73-L106);
+some empty or unavailable lists fell back to nonempty strings. The actual
+[LLM adapter](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_agent/src/interpret_llm.rs#L211-L255)
+requested strict tools and validated returned arguments against the chosen
+schema. Static source inspection, not a provider guarantee.
+
+The [proposed successor](../../design/commands.md#named-arguments-for-people-and-agents)
+preserves pre-selection constraints without conflating a meaningful but
+blocked request with a nonsensical reference. A broad entity enum and an
+executable-only enum each lose information needed by a player-facing agent.
+
 ### Schema comparison
 
 The [Rust resource records](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/character.rs#L334-L351)

@@ -8,6 +8,7 @@ fields:
   supplies: counter
 
 traits:
+  living: {}
   medic:
     grants:
       - command: treat
@@ -16,7 +17,11 @@ traits:
 commands:
   treat:
     label: Treat patient
-    inputs: {patient: entity, amount: counter}
+    inputs:
+      patient:
+        type: entity
+        where: "'living' in candidate.traits"
+      amount: counter
     requires: >
       self.supplies > 0 and amount > 0
       and has(patient.hp) and has(patient.max_hp)
@@ -30,8 +35,9 @@ commands:
 example:
   entities:
     medic: {traits: [medic], supplies: 2}
-    ash: {hp: 0, max_hp: 5}
-    birch: {hp: 2, max_hp: 5}
-    cedar: {hp: 2, max_hp: 4}
-    dummy: {hp: 0}
+    ash: {traits: [living], hp: 0, max_hp: 5}
+    birch: {traits: [living], hp: 2, max_hp: 5}
+    cedar: {traits: [living], hp: 2, max_hp: 4}
+    dummy: {traits: [living], hp: 0}
+    door: {hp: 1, max_hp: 5}
     crate: {}

@@ -23,10 +23,10 @@ traits:
         with: {amount: 1}
 ```
 
-In [Triage](../decisions/resolution/triage.yaml), `treat` declares
-`inputs: {patient: entity, amount: counter}`. The trait fixes `amount`;
-discovery asks only for `patient`. A medic need not have HP and a patient
-need not have supplies. No `Patient` class or `is_healable` flag is needed.
+In [Triage](../decisions/resolution/triage.yaml), `treat` accepts an entity
+with the `living` trait as `patient` and a counter as `amount`. The medic
+grant fixes `amount`; discovery asks only for `patient`. A medic need not
+have HP and a patient need not have supplies. See [the tool projection](commands.md#named-arguments-for-people-and-agents).
 
 | Question | Where to answer it |
 |---|---|
@@ -50,8 +50,8 @@ name. No general item property schema is needed for this binding alone.
   dependency. Reject the binding before activation. Identify the entity,
   missing field, trait and command that require it. Reject `-1` and quoted
   `"2"` as invalid counter values. Zero is valid and disables treatment.
-* **Unsuitable candidate:** a crate lacks HP. The guard `has(patient.hp)`
-  is false, so skip the crate, not the whole definition. In
+* **Unsuitable candidate:** even a damaged door with both HP fields is not
+  living. It is never a `patient`. Cedar is living but not hurt enough. In
   [Station](../decisions/resolution/percentile.yaml), the crew similarly
   lacks pressure. Only Coolant is offered while its pressure is positive.
 * **Conditional use:** `has` and lazy branches do not make every mentioned
