@@ -5,18 +5,31 @@ entities:
     position: [1, 0]
     attacks: 2
     movement: 30
+    reactions: 3
     hp: 49
     ac: 17
+    hit_bonus: 7
+    damage_sides: 8
+    damage_bonus: 4
   guard:
+    features: [opportunity_attack]
     position: [0, 0]
     hp: 30
     ac: 15
     reach: 1
     reactions: 1
+    hit_bonus: 4
+    damage_sides: 6
+    damage_bonus: 2
   scout:
-    position: [2, 0]
+    position: [0, 1]
     hp: 12
     ac: 13
+    reach: 1
+    reactions: 2
+    hit_bonus: 8
+    damage_sides: 10
+    damage_bonus: 4
 
 commands:
   attack:
@@ -24,14 +37,18 @@ commands:
     resolve:
       - spend: self.attacks
         amount: 1
+      - call: strike
+  strike:
+    requires: {hp: 1}
+    resolve:
       - roll: d20
         as: hit
-        bonus: 7
+        bonus: self.hit_bonus
       - if: hit.total >= target.ac
         then:
-          - roll: d8
+          - roll: self.damage_sides
             as: damage
-            bonus: 4
+            bonus: self.damage_bonus
           - reduce: target.hp
             amount: damage.total
   move:
@@ -39,21 +56,14 @@ commands:
     walk:
       spend: self.movement
       amount: 5
-      before_crossing:
-        owner: guard
-        leaves_reach: self.reach
-        requires: {hp: 1, reactions: 1}
-        offer: Make an Opportunity Attack?
-        resolve:
-          - spend: self.reactions
-            amount: 1
-          - roll: d20
-            as: hit
-            bonus: 4
-          - if: hit.total >= target.ac
-            then:
-              - roll: d6
-                as: damage
-                bonus: 2
-              - reduce: target.hp
-                amount: damage.total
+
+features:
+  opportunity_attack:
+    before: crossing
+    leaves_reach: self.reach
+    requires: {hp: 1, reactions: 1}
+    offer: Make an Opportunity Attack?
+    resolve:
+      - spend: self.reactions
+        amount: 1
+      - call: strike

@@ -15,11 +15,9 @@ pub struct Choice { offer: Offer, accepted: bool }
 priv struct Walk {
     field: str,
     amount: u64,
-    before_crossing: Option<ExitOffer>,
 }
 
 priv struct ExitOffer {
-    owner: str,
     reach: str,
     minimums: Vec<Minimum>,
     prompt: str,
@@ -32,13 +30,13 @@ priv fn distance(a: Square, b: Square) -> u64 {
     std.num.max(dx, dy)
 }
 
-priv fn Entity.square(entity: Entity) -> Square fails { Error } {
+priv fn square(entity: Entity) -> Square fails { Error } {
     let .Some(square) = entity.position else { fail .MissingField("position") }
     square
 }
 
 pub fn Game.position(game: Game, id: str) -> Square fails { Error } {
-    game.entities[entity_index(game, id)?].square()?
+    game.state.position(id)?
 }
 
 priv fn validate_route(start: Square, route: [Square]) fails { Error } {
@@ -52,9 +50,36 @@ priv fn validate_route(start: Square, route: [Square]) fails { Error } {
 
 priv fn ExitOffer.matches(trigger: ExitOffer, owner: Entity, crossing: Crossing) -> bool fails { Error } {
     if owner.id == crossing.mover || !meets(owner, trigger.minimums)? { return false }
-    let position = owner.square()?
+    let position = square(owner)?
     let reach = read_field(owner, trigger.reach)?
     distance(position, crossing.origin) <= reach && distance(position, crossing.destination) > reach
+}
+
+/// Dispatch features observing the crossing proposal. This slice has no
+/// precedence rule for competing offers.
+priv fn offer_before_crossing(game: Game, mut staged: Staged, crossing: Crossing, mover: u64,
+                              draws: [u64], choose: Offer -> bool) fails { Error } {
+    let eligible: Option<(u64, str)> = .None
+    for i in 0..staged.state.entities.len() {
+        for feature in staged.state.entities[i].features {
+            let .Some(trigger) = game.features.get_view(feature) else { fail .Invalid("unknown feature: $feature") }
+            if trigger.matches(staged.state.entities[i], crossing)? {
+                if eligible.is_some() { fail .Invalid("competing crossing offers are unsupported") }
+                eligible = .Some((i, feature.clone()))
+            }
+        }
+    }
+    let .Some((owner, feature)) = eligible else { return }
+    let .Some(trigger) = game.features.get_view(feature) else { fail .Invalid("unknown feature: $feature") }
+    let offer = Offer {
+        owner: staged.state.entities[owner].id.clone(), prompt: trigger.prompt.clone(), crossing: crossing.clone(),
+    }
+    let accepted = choose(offer)
+    staged.batch.facts.push(.Chose(Choice { offer, accepted }))
+    if accepted {
+        let rolls: Vec<Roll> = []
+        resolve(trigger.steps, game.commands, mut staged, owner, mover, draws, mut rolls)?
+    }
 }
 
 /// Issue one route command, supplying destinations (not the starting square).
@@ -66,34 +91,22 @@ pub fn Game.issue_route(mut game: Game, actor: str, command: str, route: [Square
     let mover = check_actor(game, actor, command)?
     let .Some(definition) = game.commands.get_view(command) else { fail .NotGranted }
     let .Walk(walk) = definition.body else { fail .Invalid("this command takes a target") }
-    let origin = game.entities[mover].square()?
+    let origin = square(game.state.entities[mover])?
     validate_route(origin, route)?
-    if route.len() > read_field(game.entities[mover], walk.field)? / walk.amount { fail .Insufficient }
+    if route.len() > read_field(game.state.entities[mover], walk.field)? / walk.amount { fail .Insufficient }
 
-    let staged = game.entities.clone()
-    let receipt = empty_receipt()
+    let staged = begin(game, actor, command)
     for destination in route {
         let crossing = Crossing { mover: actor.clone(), origin, destination }
-        if walk.before_crossing is .Some(trigger) {
-            let owner = entity_index(game, trigger.owner)?
-            if trigger.matches(staged[owner], crossing)? {
-                let offer = Offer { owner: trigger.owner.clone(), prompt: trigger.prompt.clone(), crossing: crossing.clone() }
-                let accepted = choose(offer)
-                receipt.choices.push(Choice { offer, accepted })
-                if accepted {
-                    let first_roll = receipt.rolls.len()
-                    resolve(trigger.steps, mut staged, owner, mover, draws, first_roll, mut receipt)?
-                }
-            }
-        }
-        if !meets(staged[mover], definition.minimums)? || read_field(staged[mover], walk.field)? < walk.amount {
+        offer_before_crossing(game, mut staged, crossing, mover, draws, choose)?
+        if !meets(staged.state.entities[mover], definition.minimums)?
+            || read_field(staged.state.entities[mover], walk.field)? < walk.amount {
             break
         }
-        receipt.changes.push(decrease(mut staged[mover], walk.field, walk.amount, true)?)
-        staged[mover].position = .Some(destination)
-        receipt.crossings.push(move crossing)
+        decrease(mut staged, mover, walk.field, walk.amount, true)?
+        staged.state.entities[mover].position = .Some(destination)
+        staged.batch.facts.push(.Crossed(move crossing))
         origin = destination
     }
-    commit_issue(mut game, move staged, receipt)
-    receipt
+    commit_issue(mut game, move staged)
 }

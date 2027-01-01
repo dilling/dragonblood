@@ -41,21 +41,39 @@ priv fn roll_label(path: str) -> str fails { Error } {
     identifier(move label)?
 }
 
+priv fn parse_die(doc: yaml.Doc, node: yaml.NodeId) -> Value fails { Error } {
+    let dice = text(doc, node)?
+    if dice.starts_with("self.") { return .Field(field_name(dice, "self.")?) }
+    if !dice.starts_with("d") { fail .Invalid("expected dN or self field") }
+    let sides = std.num.parse_u64(dice[1..dice.len()]) ?? 0
+    if sides == 0 { fail .Invalid("invalid roll range") }
+    .Literal(sides)
+}
+
+priv fn parse_bonus(doc: yaml.Doc, node: yaml.NodeId) -> Value fails { Error } {
+    let bonus = text(doc, node)?
+    if bonus.starts_with("self.") { return .Field(field_name(bonus, "self.")?) }
+    .Literal(number(doc, node)?)
+}
+
 priv fn parse_steps(doc: yaml.Doc, seq: yaml.NodeId, mut labels: Set<str>) -> Vec<Step> fails { Error } {
     if doc.kind(seq) != .Seq || doc.child_count(seq) == 0 { fail .Invalid("expected steps") }
     let steps = Vec.new<Step>()
     for i in 0..doc.child_count(seq) {
         let node = child(doc, seq, i)?
         let size = doc.pair_count(node)
-        if doc.get(node, "roll") is .Some(die) {
+        if doc.get(node, "call") is .Some(callee) {
+            if size != 1 { fail .Invalid("expected a single call key") }
+            steps.push(.Call(identifier(text(doc, callee)?)?))
+        } else if doc.get(node, "roll") is .Some(die) {
             if size != 3 { fail .Invalid("expected roll, as and bonus") }
             let label = identifier(text(doc, required(doc, node, "as")?)?)?
             if !labels.insert(label.clone()) { fail .Invalid("duplicate roll: $label") }
-            let dice = text(doc, die)?
-            if !dice.starts_with("d") { fail .Invalid("expected dN") }
-            let sides = std.num.parse_u64(dice[1..dice.len()]) ?? 0
-            let bonus = number(doc, required(doc, node, "bonus")?)?
-            if sides == 0 || sides > std.u64.MAX - bonus { fail .Invalid("invalid roll range") }
+            let sides = parse_die(doc, die)?
+            let bonus = parse_bonus(doc, required(doc, node, "bonus")?)?
+            if sides is .Literal(n) && bonus is .Literal(b) && n > std.u64.MAX - b {
+                fail .Invalid("invalid roll range")
+            }
             steps.push(.Roll { label, sides, bonus })
         } else if size != 2 {
             fail .Invalid("expected a two-key operation")
@@ -96,37 +114,34 @@ priv fn parse_requirements(doc: yaml.Doc, node: yaml.NodeId) -> Vec<Minimum> fai
     minimums
 }
 
-priv fn parse_exit_offer(doc: yaml.Doc, node: yaml.NodeId, actors: yaml.NodeId) -> ExitOffer fails { Error } {
+priv fn parse_exit_offer(doc: yaml.Doc, node: yaml.NodeId) -> ExitOffer fails { Error } {
     let minimums = parse_requirements(doc, node)?
     let expected = if minimums.is_empty() { 4 } else { 5 }
-    if doc.pair_count(node) != expected { fail .Invalid("expected owner, leaves_reach, offer and resolve") }
-    let owner = identifier(text(doc, required(doc, node, "owner")?)?)?
-    if doc.get(actors, owner).is_none() { fail .Invalid("unknown offer owner: $owner") }
+    if doc.pair_count(node) != expected { fail .Invalid("expected before, leaves_reach, offer and resolve") }
+    if text(doc, required(doc, node, "before")?)? != "crossing" {
+        fail .Invalid("unsupported feature event")
+    }
     let reach = field_name(text(doc, required(doc, node, "leaves_reach")?)?, "self.")?
     let prompt = text(doc, required(doc, node, "offer")?)?
     let labels = Set.new<str>()
     let steps = parse_steps(doc, required(doc, node, "resolve")?, mut labels)?
-    ExitOffer { owner, reach, minimums, prompt, steps }
+    ExitOffer { reach, minimums, prompt, steps }
 }
 
-priv fn parse_walk(doc: yaml.Doc, node: yaml.NodeId, actors: yaml.NodeId) -> Walk fails { Error } {
-    let before_crossing: Option<ExitOffer> = if doc.get(node, "before_crossing") is .Some(trigger) {
-        .Some(parse_exit_offer(doc, trigger, actors)?)
-    } else { .None }
-    let expected = if before_crossing.is_some() { 3 } else { 2 }
-    if doc.pair_count(node) != expected { fail .Invalid("expected spend, amount and optional before_crossing") }
+priv fn parse_walk(doc: yaml.Doc, node: yaml.NodeId) -> Walk fails { Error } {
+    if doc.pair_count(node) != 2 { fail .Invalid("expected walk spend and amount") }
     let field = field_name(text(doc, required(doc, node, "spend")?)?, "self.")?
     let amount = number(doc, required(doc, node, "amount")?)?
     if amount == 0 { fail .Invalid("expected positive crossing cost") }
-    Walk { field, amount, before_crossing }
+    Walk { field, amount }
 }
 
-priv fn parse_command(doc: yaml.Doc, node: yaml.NodeId, actors: yaml.NodeId) -> Command fails { Error } {
+priv fn parse_command(doc: yaml.Doc, node: yaml.NodeId) -> Command fails { Error } {
     let minimums = parse_requirements(doc, node)?
     let expected = if minimums.is_empty() { 1 } else { 2 }
     if doc.pair_count(node) != expected { fail .Invalid("expected resolve or walk, with optional requires") }
     let body = if doc.get(node, "walk") is .Some(walk) {
-        Body.Walk(parse_walk(doc, walk, actors)?)
+        Body.Walk(parse_walk(doc, walk)?)
     } else {
         let labels = Set.new<str>()
         Body.Resolve(parse_steps(doc, required(doc, node, "resolve")?, mut labels)?)
@@ -139,9 +154,10 @@ priv fn parse_square(doc: yaml.Doc, node: yaml.NodeId) -> Square fails { Error }
     Square { x: number(doc, child(doc, node, 0)?)?, y: number(doc, child(doc, node, 1)?)? }
 }
 
-priv fn parse_entity(doc: yaml.Doc, id: str, node: yaml.NodeId, commands: Map<str, Command>) -> Entity fails { Error } {
+priv fn parse_entity(doc: yaml.Doc, id: str, node: yaml.NodeId, commands: Map<str, Command>,
+                     features: Map<str, ExitOffer>) -> Entity fails { Error } {
     if doc.kind(node) != .Map { fail .Invalid("expected entity fields") }
-    let entity = Entity { id: id.clone(), fields: Map.new<str, u64>(), grants: [], position: .None }
+    let entity = Entity { id: id.clone(), fields: Map.new<str, u64>(), grants: [], features: [], position: .None }
     for i in 0..doc.pair_count(node) {
         let key = identifier(text(doc, child(doc, node, 2 * i)?)?)?
         let value = child(doc, node, 2 * i + 1)?
@@ -152,6 +168,14 @@ priv fn parse_entity(doc: yaml.Doc, id: str, node: yaml.NodeId, commands: Map<st
                 if !commands.contains(command) { fail .Invalid("unknown grant: $command") }
                 entity.grants.push(move command)
             }
+        } else if key == "features" {
+            if doc.kind(value) != .Seq { fail .Invalid("expected feature list") }
+            for j in 0..doc.child_count(value) {
+                let feature = text(doc, child(doc, value, j)?)?
+                if !features.contains(feature) { fail .Invalid("unknown feature: $feature") }
+                if entity.features.contains(feature) { fail .Invalid("duplicate feature: $feature") }
+                entity.features.push(move feature)
+            }
         } else if key == "position" {
             entity.position = .Some(parse_square(doc, value)?)
         } else {
@@ -159,6 +183,26 @@ priv fn parse_entity(doc: yaml.Doc, id: str, node: yaml.NodeId, commands: Map<st
         }
     }
     entity
+}
+
+// Validate fixed delegation references and rule out recursion before resolution.
+priv fn validate_calls(steps: Vec<Step>, commands: Map<str, Command>,
+                       mut visiting: Set<str>, mut checked: Set<str>) fails { Error } {
+    for step in steps {
+        match step {
+            .Call(id) => {
+                if checked.contains(id) { continue }
+                if !visiting.insert(id.clone()) { fail .Invalid("recursive call: $id") }
+                let .Some(command) = commands.get_view(id) else { fail .Invalid("unknown callee: $id") }
+                let .Resolve(callee) = command.body else { fail .Invalid("callee takes a route: $id") }
+                validate_calls(callee, commands, mut visiting, mut checked)?
+                let _ = visiting.remove(id)
+                let _ = checked.insert(id.clone())
+            },
+            .IfAtLeast { steps: nested, .. } => validate_calls(nested, commands, mut visiting, mut checked)?,
+            _ => (),
+        }
+    }
 }
 
 /// Parse one reduced definition. File access stays with the caller.
@@ -176,7 +220,9 @@ pub fn load(source: str) -> Game fails { Error } {
     let .Some(root) = doc.doc_root(0) else { fail .Invalid("empty definition") }
     let definitions = required(doc, root, "commands")?
     let actors = required(doc, root, "entities")?
-    if doc.pair_count(root) != 2 || doc.pair_count(definitions) == 0 || doc.pair_count(actors) == 0 {
+    let feature_defs = doc.get(root, "features")
+    let expected = if feature_defs.is_some() { 3 } else { 2 }
+    if doc.pair_count(root) != expected || doc.pair_count(definitions) == 0 || doc.pair_count(actors) == 0 {
         fail .Invalid("expected nonempty commands and entities maps")
     }
 
@@ -184,13 +230,32 @@ pub fn load(source: str) -> Game fails { Error } {
     for i in 0..doc.pair_count(definitions) {
         let key = identifier(text(doc, child(doc, definitions, 2 * i)?)?)?
         let body = child(doc, definitions, 2 * i + 1)?
-        commands.insert(move key, parse_command(doc, body, actors)?)
+        commands.insert(move key, parse_command(doc, body)?)
+    }
+    let visiting = Set.new<str>()
+    let checked = Set.new<str>()
+    for id in commands.keys_view() {
+        let .Some(command) = commands.get_view(id) else { fail .Invalid("unknown command: $id") }
+        if command.body is .Resolve(steps) {
+            validate_calls(steps, commands, mut visiting, mut checked)?
+        }
+    }
+    let features = Map.new<str, ExitOffer>()
+    if feature_defs is .Some(nodes) {
+        if doc.kind(nodes) != .Map { fail .Invalid("expected features map") }
+        for i in 0..doc.pair_count(nodes) {
+            let id = identifier(text(doc, child(doc, nodes, 2 * i)?)?)?
+            let feature = parse_exit_offer(doc, child(doc, nodes, 2 * i + 1)?)?
+            validate_calls(feature.steps, commands, mut visiting, mut checked)?
+            features.insert(move id, move feature)
+        }
     }
     let entities = Vec.new<Entity>()
     for i in 0..doc.pair_count(actors) {
         let id = identifier(text(doc, child(doc, actors, 2 * i)?)?)?
         let fields = child(doc, actors, 2 * i + 1)?
-        entities.push(parse_entity(doc, id, fields, commands)?)
+        entities.push(parse_entity(doc, id, fields, commands, features)?)
     }
-    Game { entities, commands, past: [], future: [] }
+    let initial = Projection { entities }
+    Game { state: initial.clone(), initial, commands, features, history: [], boundary: 0 }
 }
