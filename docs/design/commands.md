@@ -246,14 +246,14 @@ shoot:
       where: "'creature' in candidate.traits and candidate != self"
   requires:
     - check: distance(self, target) <= reach
-      reason: out_of_range
+      message: That target is beyond your bow's range.
       argument: target
       details: {distance: "distance(self, target)", maximum: reach, unit: "'cells'"}
 ```
 
 `where` refines the `entity` shorthand, not a new engine type. Only consider
 references the actor may know about. `requires` can still be a bare expression;
-the expanded form illustrates a reason and safe values for a failed check.
+the expanded form illustrates a message and safe values for a failed check.
 All creatures in this example have positions. Another game may allow shooting
 objects. An enemy identity, a range rule and a unit are not engine conventions.
 
@@ -274,12 +274,12 @@ a malformed request. An example result, rendered by the host:
 blocked:
   argument: target
   reference: raider
-  reason: out_of_range
+  message: That target is beyond your bow's range.
   details: {distance: 9, maximum: 6, unit: cells}
 ```
 
-“The Raider is 9 cells away. Your bow reaches 6.” The host can localize this
-without interpreting the expression or asking a model to invent the cause.
+The host can display the message immediately and optionally show the distance
+and maximum alongside it. No model call or expression interpretation is needed.
 Only disclose permitted details. If all choices are blocked, preserve their
 explanations but mark the grant unavailable. An unresolved check is neither
 ready nor blocked. Recheck on issue; after movement rediscover at the new
@@ -323,10 +323,17 @@ not an additional requirement for the reduced native demonstration.
 
 ## Explaining a blocked command
 
-**Proposal.** Keep `requires` as a single boolean expression when a generic
+**[Agreed direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274621872).**
+A literal `message` is enough to explain a failed prerequisite. The host can
+display it directly, even when the request came from an LLM. The result kind
+`blocked` tells software what happened; do not parse the prose to decide what
+to do. Defer custom reason codes until a consumer needs to distinguish causes
+independently of wording.
+
+**Proposed notation.** Keep `requires` as a single boolean expression when a generic
 explanation suffices. If authors need distinct explanations, allow an ordered
-list. Each entry is either a boolean expression or a `check` with a literal
-`reason` code and optional `message`, `argument` and `details`. The list
+list. Each entry is either a boolean expression or a `check` with optional
+`message`, `argument` and `details`. The list
 means short-circuit `and`, not a new expression language.
 
 ```yaml
@@ -336,10 +343,8 @@ requires: self == turn
 ```yaml
 requires:
   - check: self.arrows > 0
-    reason: no_arrows
     message: You have no arrows left.
   - check: distance(self, target) <= reach
-    reason: out_of_range
     argument: target
     message: That target is beyond your bow's range.
     details: {distance: "distance(self, target)", maximum: reach, unit: "'cells'"}
@@ -347,14 +352,12 @@ requires:
 
 Here the bow grant binds `reach: 6`. The same value drives the comparison
 and explanation. `argument` names a declared input; the engine supplies its
-bound reference. Omit it for a command-wide reason such as `no_arrows`.
-`message` is optional literal fallback text, not an interpolated formula.
-`details` values use ordinary expressions. A host can localize by ruleset
-and reason, use the supplied text or fall back to “Shoot is unavailable.”
-An unannotated false expression yields `prerequisite_failed`. Neither host
-nor model should infer a cause by parsing the predicate.
+bound reference. Omit it for a command-wide blocker such as missing arrows.
+`message` is text, not an interpolated formula. `details` values use ordinary
+expressions. Without a safe message the host can say “Shoot is unavailable.”
+Neither host nor model should infer a cause by parsing the predicate.
 
-**First failure wins.** Check the actor's authority, revision and argument
+**Proposed: first failure wins.** Check the actor's authority, revision and argument
 domain before explaining a specific submission. For a valid selection, use
 the same pure checks in discovery and issuance. Stop at the first false check
 and evaluate only its details. If a required binding is not yet known during
@@ -364,8 +367,8 @@ require a second copy of its predicate on the wrapper.
 
 | Situation | Expected observation |
 |---|---|
-| No arrows, Raider 9 cells away | `no_arrows` for the command. No range calculation is needed. |
-| One arrow, same Raider | `out_of_range` for `target: raider`, distance 9, maximum 6. The arrow remains. |
+| No arrows, Raider 9 cells away | Show “You have no arrows left.” without a model call or range calculation. |
+| One arrow, same Raider | Show the range message for `target: raider`, distance 9, maximum 6. The arrow remains. |
 | One arrow, Scout at 6 | Ready. Discovery neither spends nor rolls. |
 | Stale selection, unknown or undisclosed target | Reject the request without revealing a target-specific blocker. |
 | Broken expression or invalid detail binding | A rules error, not a player mistake. Reject invalid declarations before activation; abort staged work on runtime failure. |
@@ -376,9 +379,9 @@ This also matters for [Triage](expressions.md#worked-example-triage):
 requires:
   - self.supplies > 0 and amount > 0
   - check: has(patient.hp) and has(patient.max_hp)
-    reason: missing_health_record
+    message: This patient has no complete health record.
   - check: patient.hp < patient.max_hp / 2
-    reason: not_below_half
+    message: This treatment is only for patients below half health.
 ```
 
 The dummy lacks `max_hp`. Reporting every failing expression would try to
