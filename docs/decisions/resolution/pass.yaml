@@ -1,0 +1,89 @@
+# Original timing probe, not a published game. One root: runner moves to [2,0].
+format: 1
+id: mountain_pass
+
+fields:
+  hp: counter
+  movement: counter
+  reactions: counter
+  defense: integer
+  force: integer
+
+example:
+  entities:
+    gm: {}
+    runner:
+      position: [1, 0]
+      grants: [move]
+      features: [parry]
+      hp: 6
+      movement: 10
+      reactions: 1
+      defense: 15
+    north:
+      position: [0, 1]
+      features: [intercept]
+      reactions: 1
+      force: 6
+    south:
+      position: [0, -1]
+      features: [intercept]
+      reactions: 1
+      force: 2
+
+commands:
+  move:
+    inputs: {route: path}
+    requires: self.hp > 0 and length(route) * 5 <= self.movement
+    resolve:
+      - walk: route
+        while: self.hp > 0 and self.movement >= 5
+        cost: {field: self.movement, amount: 5}
+
+  strike:
+    inputs: {target: entity}
+    requires: target.hp > 0 and adjacent(self, target)
+    resolve:
+      - roll: d20
+        as: attack
+      - call: defend
+        with: {target: target, total: attack.total}
+        as: guard
+      - if: attack.total >= guard.threshold
+        then:
+          - set: target.hp
+            value: max(0, target.hp - self.force)
+        else:
+          - record: missed
+            values: {target: target}
+
+  defend:
+    inputs: {target: entity, total: integer}
+    resolve:
+      - let: base
+        value: target.defense
+    result: {threshold: base}
+
+features:
+  intercept:
+    before: entity_moved
+    when: >
+      self.reactions > 0 and has(event.mover.hp) and event.mover.hp > 0
+      and distance(self, event.origin) <= 1
+      and distance(self, event.destination) > 1
+    optional: Intercept the runner?
+    resolve:
+      - spend: self.reactions
+        amount: 1
+      - call: strike
+        with: {target: event.mover}
+
+  parry:
+    after: defend
+    when: self == args.target and self.reactions > 0 and args.total >= result.threshold
+    optional: Spend your reaction for +3 defense against this strike?
+    resolve:
+      - spend: self.reactions
+        amount: 1
+      - add: result.threshold
+        value: 3

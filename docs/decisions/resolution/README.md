@@ -7,6 +7,7 @@ Start with [the gatehouse encounter](encounter.yaml). Branna has the `character`
 
 | Open | Change to try | Expected difference |
 |---|---|---|
+| [Mountain pass](pass.yaml) | [Reverse the intercept order](../../design/resolution.md#worked-example-two-defenders-one-parry) and parry the first attack in both runs | The same two rolls leave the runner either safe across the pass or incapacitated at the origin. |
 | [D&D spell interaction](magic.yaml) and [Pathfinder Fireball](pathfinder.yaml) | [Compare two rulesets](spells.md) | Each caster supplies a point, not a list of victims. Save outcomes and costs differ. |
 | [Progression cases](progression.md) | Compare Fighter 1, 2 and 5 with an exhausted Fighter 5 | Action Surge is absent at 1, granted at 2 and still granted but disabled when spent. |
 | [Gatehouse](encounter.yaml) | Remove `champion` from Branna, then unequip her sword | First lose Improved Critical and its associated movement, then lose Greatsword Attack. Unarmed Attack remains. |
