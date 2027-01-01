@@ -13,7 +13,7 @@ an inventory of working code nor a request to implement every example. Start wit
 | What belongs to Blood, the game definition or the host? | [Architecture](architecture.md) · [Actor authority](actor-authority.md) |
 | How does intent become a sequence of facts? | [Commands](commands.md) · [Resolution](resolution.md) · [Events](events.md) |
 | What survives undo, a reload or a rules change? | [State and history](state-and-history.md) · [Definition editing](definition-editing.md) |
-| What can an author write? | [Rulesets](rulesets.md) · [Expressions](expressions.md) |
+| What can an author write? | [Rulesets](rulesets.md) · [Field types and command inputs](entities-and-traits.md#field-types-and-command-inputs) · [Expressions](expressions.md) |
 | Why can this actor do that? | [Entities and traits](entities-and-traits.md) · [Items and equipment](items-and-equipment.md) |
 | How do independent rules interact? | [Triggers and reactions](triggers-and-reactions.md) · [Effects and modifiers](effects-and-modifiers.md) |
 | How do dice and the board work? | [Dice and rolls](dice-and-rolls.md) · [Movement and geometry](movement-and-geometry.md) |

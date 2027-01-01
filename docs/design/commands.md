@@ -222,6 +222,103 @@ and bound identities, not freshness tokens. See [history](state-and-history.md).
 filtering and how to distinguish two copies with the same visible label. The
 host may render a menu or agent tool but must not become the rules interpreter.
 
+## Named arguments for people and agents
+
+**[User priority](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274469781),
+[qualified by the bow example](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274500443).**
+Help an agent express the player's actual intent. Do not offer every entity
+for every argument. Do not silently replace a requested target with one that
+happens to be in range, either.
+
+**[Agreed direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274558566).**
+Separate *what can be named here* from *what can succeed now*.
+The author chooses which conditions define the argument and which block execution.
+This is not a static versus dynamic distinction: ownership can change too.
+Use the same expressions in both places. Illustrative command excerpt for a
+game where bows can target creatures and the maximum range is six cells:
+
+```yaml
+shoot:
+  inputs:
+    target:
+      type: entity
+      where: "'creature' in candidate.traits and candidate != self"
+  requires:
+    - check: distance(self, target) <= 6
+      reason: out_of_range
+      details: {distance: "distance(self, target)", maximum: 6, unit: "'cells'"}
+```
+
+`where` refines the `entity` shorthand, not a new engine type. Only consider
+references the actor may know about. `requires` can still be a bare expression;
+the expanded form illustrates a reason and safe values for a failed check.
+All creatures in this example have positions. Another game may allow shooting
+objects. An enemy identity, a range rule and a unit are not engine conventions.
+
+| Visible subject | Can fill `target`? | Current result |
+|---|---|---|
+| Scout, 6 cells away | Yes | Ready |
+| Raider, 9 cells away | Yes | Blocked: 3 cells beyond maximum |
+| Door with HP, 2 cells away | No | Outside this command's domain |
+
+Discovery returns the named input, display labels, references and known
+blockers **per candidate**. A blocked reference is not an executable option.
+A UI can show the reason before selection. If the player asks to shoot the
+Raider anyway, return the same reason on submission before consuming an arrow,
+spending an action, rolling or committing history. This is neither a miss nor
+a malformed request. An example result, rendered by the host:
+
+```yaml
+blocked:
+  argument: target
+  reference: raider
+  reason: out_of_range
+  details: {distance: 9, maximum: 6, unit: cells}
+```
+
+“The Raider is 9 cells away. Your bow reaches 6.” The host can localize this
+without interpreting the expression or asking a model to invent the cause.
+Only disclose permitted details. If all choices are blocked, preserve their
+explanations but mark the grant unavailable. An unresolved check is neither
+ready nor blocked. Recheck on issue; after movement rediscover at the new
+revision. Do not execute an old request just because it now looks possible.
+
+### From discovery to a tool
+
+The [Rust adapter](../decisions/resolution/evidence.md#agent-tool-selection)
+generated strict tools. Preserve named arguments and the ability to decline
+ambiguous intent. The proposed engine returns provider-independent data; the
+host maps a tool to one grant, actor and revision. No game-specific filtering
+in the host. For a player-directed **intent** tool, the parameter schema is:
+
+```json
+{
+  "type": "object",
+  "properties": {"target": {"type": "string", "enum": ["scout", "raider"]}},
+  "required": ["target"],
+  "additionalProperties": false
+}
+```
+
+Give the model the visible names and readiness alongside the schema. The enum
+alone cannot express which option is blocked. For autonomous selection of an
+executable action, project only ready choices (`scout`), omitting the tool if
+none remain. Neither projection exposes the door, hidden entities, bound
+arguments or arbitrary strings as a fallback. Unknown or ambiguous player
+intent calls for clarification, not substitution.
+
+**Verification.** Inspect the generated tool **before** any model response.
+Rename `target` to `quarry` throughout the declaration: only `quarry` is
+accepted. Change the Raider's distance to 6: both projections now allow both
+creatures. For [Triage](../decisions/resolution/triage.yaml), expose `patient`
+but not the grant-bound `amount`. Never infer a patient from HP alone.
+
+**Open:** exact spelling, how to present multiple reasons, and how to narrow
+dependent arguments. If `target` depends on a selected `weapon`, independent
+enums can admit impossible pairs. Prefer staged choices or valid combinations,
+not a claim that the Cartesian product is ready. This is product design,
+not an additional requirement for the reduced native demonstration.
+
 ## Discovery round trip
 
 **[Agreed native demonstration](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273716622).**

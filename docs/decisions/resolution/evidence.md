@@ -86,6 +86,37 @@ keeps the shared command as the decision point but lets several rules interpret
 the same circumstance independently, even if nothing is spent. This
 extends the offer design, not the current native trial.
 
+### Agent tool selection
+
+At Rust `463445c`, the [engine](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/command_runtime.rs#L983-L1040)
+returned role-specific command names and named argument specs. The
+[tool builder](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_agent/src/command_schema.rs#L210-L237)
+generated a tool per command plus `unsupported`. The [parameter schemas](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_agent/src/command_schema.rs#L322-L427)
+required the declared keys and rejected extras. Character enums used
+[all character IDs](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_agent/src/command_schema.rs#L73-L106);
+some empty or unavailable lists fell back to nonempty strings. The actual
+[LLM adapter](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_agent/src/interpret_llm.rs#L211-L255)
+requested strict tools and validated returned arguments against the chosen
+schema. Static source inspection, not a provider guarantee.
+
+The [proposed successor](../../design/commands.md#named-arguments-for-people-and-agents)
+preserves pre-selection constraints without conflating a meaningful but
+blocked request with a nonsensical reference. A broad entity enum and an
+executable-only enum each lose information needed by a player-facing agent.
+
+### Schema comparison
+
+The [Rust resource records](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/character.rs#L334-L351)
+combine balances with game policy such as defaults and reset behavior. The
+[field proposal](../../design/entities-and-traits.md#field-types-and-command-inputs)
+separates the stored type from those policies. Compare [Triage](triage.yaml)
+and [Station](percentile.yaml): a missing balance on the actor may break a
+grant while a missing field on a candidate can be an expected exclusion.
+The original Station predicate read pressure without guarding heterogeneous
+candidates. Requiring an explicit guard preserves the distinction between
+an absent field and an empty tank. Typed grant arguments also let the same
+command take different values without adding stored fields to actors.
+
 ### Expression compatibility
 
 Static inspection, 2027-01-01. In the old [Rust evaluator](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/expression.rs#L548-L667),
