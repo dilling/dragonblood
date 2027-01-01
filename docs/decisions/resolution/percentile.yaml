@@ -1,0 +1,30 @@
+# Original non-d20 control. No character classes, initiative, HP, or movement.
+format: 1
+id: station
+traits:
+  technician:
+    provides:
+      - when: self.repair >= 50
+        grants: [seal_leak]
+fields:
+  repair: integer
+  pressure: counter
+commands:
+  seal_leak:
+    label: Seal leak
+    inputs: {tank: entity}
+    requires: tank.pressure > 0
+    resolve:
+      - roll: d100
+        as: test
+      - if: test.face <= self.repair
+        then:
+          - set: tank.pressure
+            value: 0
+        else:
+          - record: leak_persists
+            values: {tank: tank}
+example:
+  entities:
+    crew: {traits: [technician], repair: 63}
+    coolant: {pressure: 3}

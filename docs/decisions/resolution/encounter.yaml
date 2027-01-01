@@ -1,0 +1,550 @@
+# D&D 2024 design fixture. Start here: who can do what, and why?
+format: 1
+id: gatehouse
+
+# Selected single-class Fighter rules through level five.
+traits:
+  character:
+    grants: [move, unarmed_attack]
+  human:
+    features: [resourceful]
+  fighter:
+    requires: >
+      self.fighter_level >= 1 and self.fighter_level <= 5
+      and self.second_wind <= self.second_wind_max
+    grants: [use_second_wind]
+    features: [martial_training]
+    provides:
+      - when: self.fighter_level >= 2
+        grants: [action_surge]
+        features: [tactical_mind, recover_surge]
+      - when: self.fighter_level >= 5
+        features: [extra_attack, tactical_shift]
+  champion:
+    requires: "'fighter' in self.traits and self.fighter_level >= 3"
+    features: [improved_critical, remarkable_movement]
+  soldier:
+    features: [savage_attacker, refresh_savage_attacker]
+
+example:
+  turn: branna
+  entities:
+    gm:
+      grants: [begin_turn, strength_check, damage, rest]
+
+    branna:
+      traits: [character, human, fighter, champion, soldier]
+      fighter_level: 5
+      position: [1, 0]
+      hp: 49
+      max_hp: 49
+      ac: 17
+      strength: 18
+      second_wind: 3
+      surge: 1
+      surge_action: 0
+      inspiration: 0
+      bonus_action: 1
+      savage_uses: 1
+      action: 1
+      speed: 30
+      movement: 30
+      immobilized: false
+      inventory: [greatsword, flail]
+      equipped: {main_hand: greatsword}
+      features: [greatsword_graze, flail_sap, heroic_inspiration]
+
+    guard:
+      traits: [character]
+      position: [0, 0]
+      hp: 30
+      ac: 15
+      strength: 14
+      fixed_proficiency: 2
+      action: 1
+      speed: 30
+      movement: 30
+      immobilized: false
+      reactions: 1
+      reach: 1
+      inventory: [greatsword]
+      equipped: {main_hand: greatsword}
+      features: [martial_training, opportunity_attack]
+
+    scout:
+      traits: [character]
+      position: [2, 0]
+      hp: 12
+      ac: 13
+      dexterity: 13
+      strength: 10
+      fixed_proficiency: 2
+      action: 1
+      speed: 30
+      movement: 30
+      immobilized: false
+      grants: [test_balance]
+      features: [steady]
+
+    plate: {position: [2, 1], features: [pressure_plate]}
+
+  effects:
+    venom_1: {feature: poisoned, owner: scout, source: branna}
+
+items:
+  flail:
+    name: Flail
+    tags: [weapon, martial]
+    mastery: sap
+    damage: 1d8
+    equipped:
+      grants:
+        - command: flail_attack
+          with: {weapon: source}
+
+  greatsword:
+    name: Greatsword
+    tags: [weapon, martial]
+    mastery: graze
+    damage: 2d6
+    equipped:
+      grants:
+        - command: greatsword_attack
+          with: {weapon: source}
+
+fields:
+  hp: counter
+  max_hp: counter
+  ac: integer
+  strength: integer
+  dexterity: integer
+  fighter_level: integer
+  fixed_proficiency: integer
+  second_wind: counter
+  surge: counter
+  surge_action: counter
+  inspiration: counter
+  bonus_action: counter
+  savage_uses: counter
+  speed: integer
+  action: counter
+  movement: counter
+  immobilized: boolean
+  reactions: counter
+  reach: integer
+
+derived:
+  proficiency: "if('fighter' in self.traits, if(self.fighter_level >= 5, 3, 2), self.fixed_proficiency)"
+  second_wind_max: "if(self.fighter_level >= 4, 3, 2)"
+  strength_mod: floor((self.strength - 10) / 2)
+  dexterity_mod: floor((self.dexterity - 10) / 2)
+
+rolls:
+  d20_test:
+    inputs: {advantage: boolean, disadvantage: boolean}
+    dice: d20
+    copies: "if(advantage == disadvantage, 1, 2)"
+    keep: "if(disadvantage, 'lowest', 'highest')"
+  weapon_dice:
+    inputs: {weapon: item, critical: boolean}
+    dice: weapon.damage
+    copies: "if(critical, 2, 1)"
+
+commands:
+  begin_turn:
+    label: Begin turn
+    inputs: {actor: entity}
+    requires: has(actor.hp) and actor.hp > 0
+    resolve:
+      - set: turn
+        value: actor
+      - if: has(actor.action)
+        then:
+          - set: actor.action
+            value: 1
+      - if: has(actor.surge_action)
+        then:
+          - set: actor.surge_action
+            value: 0
+      - if: has(actor.movement)
+        then:
+          - set: actor.movement
+            value: actor.speed
+      - if: has(actor.bonus_action)
+        then:
+          - set: actor.bonus_action
+            value: 1
+      - if: has(actor.reactions)
+        then:
+          - set: actor.reactions
+            value: 1
+
+  # Fighter recovery. Resourceful listens for a completed Long Rest.
+  rest:
+    inputs: {subject: entity, long_rest: boolean}
+    requires: "'fighter' in subject.traits"
+    resolve:
+      - let: capacity
+        value: subject.second_wind_max
+      - set: subject.second_wind
+        value: "if(long_rest, capacity, min(capacity, subject.second_wind + 1))"
+
+  action_surge:
+    requires: self == turn and self.hp > 0 and self.surge > 0 and self.surge_action == 0
+    resolve:
+      - spend: self.surge
+        amount: 1
+      - set: self.surge_action
+        value: 1
+
+  use_second_wind:
+    requires: self == turn and self.bonus_action > 0 and self.second_wind > 0 and self.hp > 0
+    resolve:
+      - spend: self.bonus_action
+        amount: 1
+      - spend: self.second_wind
+        amount: 1
+      - roll: d10
+        bonuses: {fighter_level: self.fighter_level}
+        as: healing
+      - set: self.hp
+        value: min(self.max_hp, self.hp + healing.total)
+
+  strength_check:
+    label: Strength check
+    inputs: {subject: entity, dc: integer}
+    resolve:
+      - call: ability_check
+        with: {subject: subject, dc: dc, bonus: subject.strength_mod}
+        as: check
+      - record: check_finished
+        values:
+          subject: subject
+          total: check.total
+          passed: check.total >= dc
+
+  ability_check:
+    inputs: {subject: entity, dc: integer, bonus: integer}
+    defaults: {advantage: false, disadvantage: false}
+    resolve:
+      - roll: d20_test
+        roller: subject
+        with: {advantage: advantage, disadvantage: disadvantage}
+        as: initial
+        bonuses: {ability: bonus}
+    result: {total: initial.total}
+
+  unarmed_attack:
+    label: Unarmed Attack
+    resolve:
+      - call: attack
+
+  greatsword_attack:
+    label: Greatsword Attack
+    inputs: {weapon: item}
+    resolve:
+      - call: attack
+        with: {weapon: weapon}
+
+  flail_attack:
+    label: Flail Attack
+    inputs: {weapon: item}
+    resolve:
+      - call: attack
+        with: {weapon: weapon}
+
+  attack:
+    inputs: {weapon: "item?"}
+    defaults: {count: 1}
+    requires: >
+      self == turn and self.hp > 0
+      and (not has(weapon) or weapon == self.equipped.main_hand)
+      and (self.action > 0 or (has(self.surge_action) and self.surge_action > 0))
+    resolve:
+      - repeat: count
+        while: self.hp > 0
+        resolve:
+          - if: index > 0
+            then:
+              - offer: move
+          - choose: target
+            from: entities
+            where: >
+              self.hp > 0 and candidate != self and has(candidate.hp) and candidate.hp > 0
+              and adjacent(self, candidate)
+            allow_stop: true
+          - if: index == 0
+            then:
+              - if: has(self.surge_action) and self.surge_action > 0
+                then:
+                  - spend: self.surge_action
+                    amount: 1
+                else:
+                  - spend: self.action
+                    amount: 1
+          - if: has(weapon) and not has(self.equipped.main_hand)
+            then:
+              - choose: drawn
+                from: self.inventory
+                where: "'weapon' in candidate.tags"
+                allow_stop: true
+              - equip: drawn
+                slot: main_hand
+          - if: has(weapon)
+            then:
+              - call: strike
+                with: {weapon: self.equipped.main_hand, target: target}
+            else:
+              - call: strike
+                with: {target: target}
+          - if: has(weapon) and index == 0 and count > 1 and self.hp > 0
+            then:
+              - unequip: main_hand
+                optional: Stow your weapon after the first attack?
+
+  strike:
+    inputs: {weapon: "item?", target: entity}
+    requires: >
+      self.hp > 0 and target.hp > 0 and self != target
+      and adjacent(self, target) and (not has(weapon) or weapon == self.equipped.main_hand)
+    defaults: {bonus: 0, critical_at: 20, advantage: false, disadvantage: false}
+    resolve:
+      - roll: d20_test
+        with: {advantage: advantage, disadvantage: disadvantage}
+        as: hit
+        bonuses:
+          strength: self.strength_mod
+          training: "if(has(weapon), bonus, self.proficiency)"
+      - let: critical
+        value: hit.face >= critical_at
+      - if: critical or (hit.face != 1 and hit.total >= target.ac)
+        then:
+          - if: critical
+            then:
+              - record: critical_hit
+                values: {target: target}
+          - if: has(weapon)
+            then:
+              - call: weapon_hit
+                with: {weapon: weapon, target: target, critical: critical}
+            else:
+              - call: damage
+                with: {target: target, amount: "max(0, 1 + self.strength_mod)"}
+        else:
+          - if: has(weapon)
+            then:
+              - record: missed
+                values: {target: target, weapon: weapon}
+            else:
+              - record: unarmed_miss
+                values: {target: target}
+
+  weapon_hit:
+    inputs: {weapon: item, target: entity, critical: boolean}
+    defaults: {roll_twice: false}
+    resolve:
+      - roll: weapon_dice
+        with: {weapon: weapon, critical: critical}
+        as: first
+      - if: roll_twice
+        then:
+          - roll: weapon_dice
+            with: {weapon: weapon, critical: critical}
+            as: second
+          - choose: selected
+            from: [first, second]
+          - call: damage
+            with: {target: target, amount: selected.total + self.strength_mod}
+        else:
+          - call: damage
+            with: {target: target, amount: first.total + self.strength_mod}
+
+  damage:
+    label: Apply damage
+    inputs: {target: entity, amount: integer}
+    requires: has(target.hp) and amount >= 0
+    resolve:
+      - set: target.hp
+        value: max(0, target.hp - amount)
+
+  move:
+    label: Move
+    inputs: {route: path}
+    requires: >
+      self == turn and self.hp > 0 and not self.immobilized
+      and length(route) * 5 <= self.movement
+    resolve:
+      - walk: route
+        tags: [own_speed]
+        while: self.hp > 0 and not self.immobilized and self.movement >= 5
+        cost: {field: self.movement, amount: 5}
+
+  test_balance:
+    label: Test balance
+    requires: self == turn
+    defaults: {advantage: false, disadvantage: false}
+    resolve:
+      - roll: d20_test
+        with: {advantage: advantage, disadvantage: disadvantage}
+        as: balance
+        bonuses: {dexterity: self.dexterity_mod}
+
+features:
+  recover_surge:
+    after: rest
+    when: self == args.subject
+    resolve:
+      - set: self.surge
+        value: 1
+
+  resourceful:
+    after: rest
+    when: self == args.subject and args.long_rest and self.inspiration == 0
+    resolve:
+      - set: self.inspiration
+        value: 1
+
+  heroic_inspiration:
+    after: dice_rolled
+    when: self == event.roller and self.inspiration > 0
+    optional: Spend Heroic Inspiration to reroll one die?
+    resolve:
+      - choose: die
+        from: event.dice
+      - spend: self.inspiration
+        amount: 1
+      - reroll: die
+
+  flail_sap:
+    after: weapon_hit
+    when: >
+      self == command.actor and args.weapon.definition == 'flail'
+      and args.weapon.mastery == 'sap'
+    resolve:
+      - attach: sapped
+        owner: args.target
+        source: self
+
+  sapped:
+    before: strike
+    when: self == command.actor
+    consume: true
+    resolve:
+      - enable: args.disadvantage
+    expires:
+      before: begin_turn
+      when: args.actor == source
+
+  refresh_savage_attacker:
+    after: begin_turn
+    resolve:
+      - set: self.savage_uses
+        value: 1
+
+  savage_attacker:
+    before: weapon_hit
+    when: self == command.actor and self.savage_uses > 0
+    optional: Roll two sets of weapon dice and choose one?
+    resolve:
+      - spend: self.savage_uses
+        amount: 1
+      - enable: args.roll_twice
+
+  greatsword_graze:
+    after: missed
+    when: >
+      self == command.actor and event.weapon.definition == 'greatsword'
+      and event.weapon.mastery == 'graze'
+    optional: Deal Graze damage?
+    resolve:
+      - call: damage
+        with: {target: event.target, amount: self.strength_mod}
+
+  tactical_shift:
+    after: use_second_wind
+    when: self == command.actor and not self.immobilized
+    resolve:
+      - walk: prompt
+        up_to: floor(self.speed / 10)
+        tags: [protected]
+        while: self.hp > 0 and not self.immobilized
+
+  remarkable_movement:
+    after: critical_hit
+    when: self == command.actor and not self.immobilized
+    resolve:
+      - walk: prompt
+        up_to: floor(self.speed / 10)
+        tags: [protected]
+        while: self.hp > 0 and not self.immobilized
+
+  tactical_mind:
+    after: ability_check
+    when: self == args.subject and result.total < args.dc and self.second_wind > 0
+    optional: Use Tactical Mind?
+    resolve:
+      - roll: d10
+        as: extra
+      - add: result.total
+        value: extra.total
+      - if: result.total >= args.dc
+        then:
+          - spend: self.second_wind
+            amount: 1
+
+  extra_attack:
+    before: attack
+    when: self == command.actor
+    resolve:
+      - at_least: args.count
+        value: 2
+
+  martial_training:
+    before: strike
+    when: "self == command.actor and has(args.weapon) and 'martial' in args.weapon.tags"
+    resolve:
+      - add: args.bonus
+        value: self.proficiency
+
+  improved_critical:
+    before: strike
+    when: self == command.actor
+    resolve:
+      - at_most: args.critical_at
+        value: 19
+
+  opportunity_attack:
+    before: entity_moved
+    when: >
+      self != event.mover and self.hp > 0 and self.reactions > 0
+      and has(self.equipped.main_hand) and 'own_speed' in event.tags
+      and distance(self, event.origin) <= self.reach
+      and distance(self, event.destination) > self.reach
+    optional: Make an Opportunity Attack?
+    resolve:
+      - spend: self.reactions
+        amount: 1
+      - call: strike
+        with: {weapon: self.equipped.main_hand, target: event.mover}
+
+  pressure_plate:
+    after: entity_moved
+    when: event.destination == self.position
+    resolve:
+      - set: event.mover.immobilized
+        value: true
+
+  steady:
+    before: test_balance
+    when: self == command.actor
+    resolve:
+      - enable: args.advantage
+
+  poisoned:
+    before: test_balance
+    when: self == command.actor
+    resolve:
+      - enable: args.disadvantage
+    expires:
+      after: begin_turn
+      when: args.actor == source

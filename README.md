@@ -2,6 +2,10 @@
 
 A fresh workspace for restarting Chat D ND.
 
+See the [living design specification](docs/design/README.md) for architectural
+decisions, proposed semantics and worked rulesets. It describes the intended
+engine, not a list of features already supported by the native package.
+
 ## Native Blood workspace
 
 [`workspace.blood`](workspace.blood) pins [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30).

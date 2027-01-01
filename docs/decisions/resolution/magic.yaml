@@ -1,0 +1,208 @@
+# D&D 2024 spell interaction fixture. Clear board, one cell per creature.
+# Start on Mira's turn. Bless Mira and Tor, then begin Vale's turn.
+format: 1
+id: courtyard
+
+example:
+  turn: mira
+  entities:
+    gm:
+      grants: [begin_turn, damage]
+    mira:
+      traits: [caster]
+      grants: [bless]
+      position: [0, 0]
+      hp: 40
+      dex_save: 2
+      con_save: 3
+      action: 1
+      slot_available: 1
+      first_slots: 2
+      turns_started: 1
+    tor:
+      position: [1, 0]
+      hp: 40
+      dex_save: 1
+      con_save: 2
+    vale:
+      traits: [caster]
+      grants: [fireball]
+      position: [12, 0]
+      hp: 40
+      dex_save: 2
+      con_save: 2
+      action: 0
+      slot_available: 1
+      third_slots: 2
+      fourth_slots: 1
+      save_dc: 15
+      turns_started: 0
+    statue: {position: [0, 1]}
+
+fields:
+  hp: counter
+  dex_save: integer
+  con_save: integer
+  save_dc: integer
+  action: counter
+  slot_available: counter
+  first_slots: counter
+  third_slots: counter
+  fourth_slots: counter
+  turns_started: counter
+
+traits:
+  caster:
+    grants: [end_concentration]
+    features: [check_concentration]
+
+commands:
+  begin_turn:
+    inputs: {actor: entity}
+    requires: has(actor.hp) and actor.hp > 0
+    resolve:
+      - set: turn
+        value: actor
+      - for_each: entities
+        as: participant
+        where: has(participant.slot_available)
+        resolve:
+          - set: participant.slot_available
+            value: 1
+      - if: has(actor.turns_started)
+        then:
+          - set: actor.turns_started
+            value: actor.turns_started + 1
+          - set: actor.action
+            value: 1
+
+  fireball:
+    label: Fireball
+    inputs: {center: cell, slot: integer}
+    requires: >
+      self == turn and self.hp > 0 and self.action > 0 and self.slot_available > 0
+      and distance(self, center) <= 30
+      and ((slot == 3 and self.third_slots > 0) or (slot == 4 and self.fourth_slots > 0))
+    resolve:
+      - spend: self.action
+        amount: 1
+      - spend: self.slot_available
+        amount: 1
+      - if: slot == 3
+        then:
+          - spend: self.third_slots
+            amount: 1
+        else:
+          - spend: self.fourth_slots
+            amount: 1
+      - roll: d6
+        copies: 8 + (slot - 3)
+        as: blast
+      - for_each: entities
+        as: target
+        where: has(target.hp) and distance(target, center) <= 4
+        resolve:
+          - call: saving_throw
+            with: {subject: target, bonus: target.dex_save, dc: self.save_dc}
+            as: save
+        collect:
+          as: hits
+          values:
+            target: target
+            amount: "if(save.passed, floor(blast.total / 2), blast.total)"
+      - for_each: hits
+        as: hit
+        resolve:
+          - call: damage
+            with: {target: hit.target, amount: hit.amount}
+
+  bless:
+    label: Bless
+    inputs: {targets: entities}
+    requires: >
+      self == turn and self.hp > 0 and self.action > 0 and self.slot_available > 0
+      and self.first_slots > 0 and length(targets) >= 1 and length(targets) <= 3
+      and all(targets, has(candidate.hp) and distance(self, candidate) <= 6)
+    resolve:
+      - detach: concentration
+        owner: self
+      - spend: self.action
+        amount: 1
+      - spend: self.slot_available
+        amount: 1
+      - spend: self.first_slots
+        amount: 1
+      - attach: blessed
+        owner: self
+        source: self
+        slot: concentration
+        data: {recipients: targets, expires_at: self.turns_started + 10}
+
+  end_concentration:
+    requires: occupied(self, 'concentration')
+    resolve:
+      - detach: concentration
+        owner: self
+
+  saving_throw:
+    inputs: {subject: entity, bonus: integer, dc: integer}
+    resolve:
+      - call: d20_test
+        with: {subject: subject, bonus: bonus, kind: "'save'"}
+        as: test
+      - record: save_resolved
+        values: {subject: subject, total: test.total, dc: dc}
+    result: {passed: test.total >= dc}
+
+  d20_test:
+    inputs: {subject: entity, bonus: integer, kind: string}
+    defaults: {extra: 0}
+    resolve:
+      - roll: d20
+        roller: subject
+        bonuses: {base: bonus, effects: extra}
+        as: test
+    result: {total: test.total, face: test.face}
+
+  damage:
+    inputs: {target: entity, amount: integer}
+    requires: has(target.hp) and amount >= 0
+    resolve:
+      - set: target.hp
+        value: max(0, target.hp - amount)
+
+features:
+  blessed:
+    before: d20_test
+    when: >
+      args.subject in effect.recipients
+      and (args.kind == 'attack' or args.kind == 'save')
+    resolve:
+      - roll: d4
+        roller: args.subject
+        as: blessing
+      - add: args.extra
+        value: blessing.total
+    expires:
+      after: begin_turn
+      when: args.actor == self and self.turns_started >= effect.expires_at
+
+  check_concentration:
+    after: damage
+    when: self == args.target and args.amount > 0 and occupied(self, 'concentration')
+    resolve:
+      - if: self.hp == 0
+        then:
+          - detach: concentration
+            owner: self
+        else:
+          - call: saving_throw
+            with:
+              subject: self
+              bonus: self.con_save
+              dc: min(30, max(10, floor(args.amount / 2)))
+            as: focus
+          - if: not focus.passed
+            then:
+              - detach: concentration
+                owner: self

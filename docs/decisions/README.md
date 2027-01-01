@@ -1,0 +1,20 @@
+# Design decisions and evidence
+
+Read the [living specification](../design/README.md) for current meaning. These
+sources explain why the design has its shape. They are not a task list.
+
+| User direction | Consequence |
+|---|---|
+| [Commands → events and write-ahead history](https://github.com/dilling/dragonblood/issues/1#issuecomment-8266564115) · [undo unit](https://github.com/dilling/dragonblood/issues/1#issuecomment-8269704924) | Reconstruct from resolved facts; group all consequences under the issued command. |
+| [Editable per-game definitions](https://github.com/dilling/dragonblood/issues/1#issuecomment-8266740784) · [live item references](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270120877) | An edit may change schemas and future behavior without rewriting earlier results. |
+| [GM authority](https://github.com/dilling/dragonblood/issues/1#issuecomment-8269510182) · [shared actors](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270380977) · [one command catalog](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270312590) | Separate host access, direct grants and ruleset delegation. |
+| [Crossings](https://github.com/dilling/dragonblood/issues/1#issuecomment-8269627214) · [before/after](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270186938) | Movement exposes general events. Reactions do not belong to the mover's definition. |
+| [Authored versus resolved state](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270745957) · [inventory and trait preference](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270811234) | Derive available commands. Do not require aliases for ordinary possessions. |
+| [Levels](https://github.com/dilling/dragonblood/issues/1#issuecomment-8270869438) · [spells](https://github.com/dilling/dragonblood/issues/1#issuecomment-8271079247) | The game defines progression and casting, not the engine. |
+| [Linear history and simultaneous outcomes](https://github.com/dilling/dragonblood/issues/1#issuecomment-8271255669) | Preserve applicable effects for the simultaneous group. The grouping mechanism is proposed. |
+| [Native package boundary](https://github.com/dilling/dragonblood/issues/1#issuecomment-8271406859) | Native Blood is the current target. Browser Wasm is a host/deployment direction, not an engine requirement. |
+
+The [authoring examples and investigations](resolution/README.md) originate in
+[PR #8 at 87ee8c8](https://github.com/dilling/dragonblood/tree/87ee8c8/docs/decisions/resolution).
+See [historical evidence](resolution/evidence.md) for prior Rust and user-supplied
+Obsidian sources. Neither prior behavior nor a proposed example overrides a user decision.
