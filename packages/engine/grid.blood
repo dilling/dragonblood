@@ -58,7 +58,7 @@ priv fn ExitOffer.matches(trigger: ExitOffer, owner: Entity, crossing: Crossing)
 /// Dispatch features observing the crossing proposal. This slice has no
 /// precedence rule for competing offers.
 priv fn offer_before_crossing(game: Game, mut staged: Staged, crossing: Crossing, mover: u64,
-                              draws: [u64], choose: Offer -> bool) fails { Error } {
+                              draw: u64 -> u64, choose: Offer -> bool) fails { Error } {
     let eligible: Option<(u64, str)> = .None
     for i in 0..staged.state.entities.len() {
         for feature in staged.state.entities[i].features {
@@ -78,28 +78,20 @@ priv fn offer_before_crossing(game: Game, mut staged: Staged, crossing: Crossing
     staged.batch.facts.push(.Chose(Choice { offer, accepted }))
     if accepted {
         let rolls: Vec<Roll> = []
-        resolve(trigger.steps, game.commands, mut staged, owner, mover, draws, mut rolls)?
+        resolve(trigger.steps, game.commands, mut staged, target_binding(owner, mover), draw, mut rolls)?
     }
 }
 
-/// Issue one route command, supplying destinations (not the starting square).
-/// The synchronous choice handler sees the eligible offer before its crossing.
-/// If the mover no longer meets the command requirements, completed work stands.
-/// On error the game and its history are untouched; a choice callback cannot be undone.
-pub fn Game.issue_route(mut game: Game, actor: str, command: str, route: [Square],
-                        draws: [u64], choose: Offer -> bool) -> Receipt fails { Error } {
-    let mover = check_actor(game, actor, command)?
-    let .Some(definition) = game.commands.get_view(command) else { fail .NotGranted }
-    let .Walk(walk) = definition.body else { fail .Invalid("this command takes a target") }
-    let origin = square(game.state.entities[mover])?
+priv fn walk_route(game: Game, mut staged: Staged, minimums: Vec<Minimum>, walk: Walk,
+                   mover: u64, route: [Square], draw: u64 -> u64, choose: Offer -> bool) fails { Error } {
+    let origin = square(staged.state.entities[mover])?
     validate_route(origin, route)?
-    if route.len() > read_field(game.state.entities[mover], walk.field)? / walk.amount { fail .Insufficient }
+    if route.len() > read_field(staged.state.entities[mover], walk.field)? / walk.amount { fail .Insufficient }
 
-    let staged = begin(game, actor, command)
     for destination in route {
-        let crossing = Crossing { mover: actor.clone(), origin, destination }
-        offer_before_crossing(game, mut staged, crossing, mover, draws, choose)?
-        if !meets(staged.state.entities[mover], definition.minimums)?
+        let crossing = Crossing { mover: staged.batch.actor.clone(), origin, destination }
+        offer_before_crossing(game, mut staged, crossing, mover, draw, choose)?
+        if !meets(staged.state.entities[mover], minimums)?
             || read_field(staged.state.entities[mover], walk.field)? < walk.amount {
             break
         }
@@ -108,5 +100,22 @@ pub fn Game.issue_route(mut game: Game, actor: str, command: str, route: [Square
         staged.batch.facts.push(.Crossed(move crossing))
         origin = destination
     }
+}
+
+/// Compatibility entry point for a direct actor route grant. Both entries
+/// validate and resolve through walk_route, including before-crossing offers.
+pub fn Game.issue_route(mut game: Game, actor: str, command: str, route: [Square],
+                        draws: [u64], choose: Offer -> bool) -> Receipt fails { Error } {
+    let mover = check_actor(game, actor, command)?
+    let .Some(definition) = game.commands.get_view(command) else { fail .NotGranted }
+    let .Walk(walk) = definition.body else { fail .Invalid("this command takes a target") }
+    let staged = begin(game, actor, command)
+    let next: u64 = 0
+    walk_route(game, mut staged, definition.minimums, walk, mover, route, { _ =>
+        if next >= draws.len() { return 0 }
+        let face = draws[next]
+        next += 1
+        face
+    }, choose)?
     commit_issue(mut game, move staged)
 }

@@ -8,20 +8,19 @@ priv fn parse_input(doc: yaml.Doc, node: yaml.NodeId, kind: str) -> str fails { 
     name
 }
 
-priv fn parse_discovered(doc: yaml.Doc, node: yaml.NodeId, minimums: Vec<Minimum>) -> DiscoveredAction fails { Error } {
-    let label = text(doc, required(doc, node, "label")?)?
-    if label.is_empty() { fail .Invalid("expected a command label") }
-    let expected: u64 = if minimums.is_empty() { 2 } else { 3 }
-    let cost: Option<Minimum> = .None
+// The #30 shorthand compiles to the same steps as an ordinary resolve body.
+priv fn parse_shorthand(doc: yaml.Doc, node: yaml.NodeId, body_keys: u64) -> (InputSpec, Vec<Step>) fails { Error } {
+    let expected = body_keys
+    let steps: Vec<Step> = []
     if doc.get(node, "cost") is .Some(value) {
         if doc.pair_count(value) != 1 { fail .Invalid("expected one cost field") }
         let field = identifier(text(doc, child(doc, value, 0)?)?)?
         let amount = number(doc, child(doc, value, 1)?)?
         if amount == 0 { fail .Invalid("expected positive cost") }
-        cost = .Some(Minimum { field, amount })
+        steps.push(.Spend { field, amount })
         expected += 1
     }
-    let effect = if doc.get(node, "reduce") is .Some(value) {
+    let input = if doc.get(node, "reduce") is .Some(value) {
         if doc.pair_count(value) != 2 { fail .Invalid("expected reduction field and amount") }
         let field = identifier(text(doc, required(doc, value, "field")?)?)?
         let amount_node = required(doc, value, "amount")?
@@ -36,35 +35,34 @@ priv fn parse_discovered(doc: yaml.Doc, node: yaml.NodeId, minimums: Vec<Minimum
             if amount == 0 { fail .Invalid("expected positive reduction") }
             Amount.Fixed(amount)
         }
-        expected += 1
-        FiniteEffect.Reduce { input: parse_input(doc, node, "entity")?, field, amount }
+        let input = InputSpec.Entity { name: parse_input(doc, node, "entity")?, positive: .Some(field.clone()) }
+        steps.push(.ReduceBy { field, amount })
+        input
     } else if doc.get(node, "equip") is .Some(slot) {
         if text(doc, slot)? != "main_hand" { fail .Invalid("expected main_hand slot") }
-        expected += 1
-        FiniteEffect.Equip { input: parse_input(doc, node, "item")? }
+        steps.push(.Equip)
+        InputSpec.Item(parse_input(doc, node, "item")?)
     } else {
         if text(doc, required(doc, node, "stow")?)? != "main_hand" { fail .Invalid("expected main_hand slot") }
-        FiniteEffect.Stow
+        if doc.get(node, "inputs").is_some() { fail .Invalid("stow takes no inputs") }
+        steps.push(.Stow)
+        InputSpec.None
     }
     if doc.pair_count(node) != expected { fail .Invalid("unexpected discovery command keys") }
-    DiscoveredAction { label, cost, effect }
+    (input, steps)
 }
 
 priv fn parse_grants(doc: yaml.Doc, node: yaml.NodeId, commands: Map<str, Command>,
-                     intrinsic: bool, equipped: bool) -> Vec<str> fails { Error } {
+                     equipped: bool) -> Vec<str> fails { Error } {
     if doc.kind(node) != .Seq { fail .Invalid("expected grant list") }
     let grants: Vec<str> = []
     for i in 0..doc.child_count(node) {
         let id = text(doc, child(doc, node, i)?)?
         let .Some(command) = commands.get_view(id) else { fail .Invalid("unknown grant: $id") }
-        if command.body is .Discover(action) {
-            let bound = match action.effect {
-                .Reduce { amount: .BoundItemDie, .. } => true,
-                _ => false,
+        if !equipped && command.body is .Resolve(steps) {
+            for step in steps {
+                if step is .ReduceBy { amount: .BoundItemDie, .. } { fail .Invalid("wrong source for grant: $id") }
             }
-            if bound != equipped { fail .Invalid("wrong source for grant: $id") }
-        } else if !intrinsic {
-            fail .Invalid("only discovery commands may be granted by this source")
         }
         if grants.contains(id) { fail .Invalid("duplicate grant: $id") }
         grants.push(move id)
@@ -79,7 +77,7 @@ priv fn parse_traits(doc: yaml.Doc, root: yaml.NodeId, commands: Map<str, Comman
         for i in 0..doc.pair_count(nodes) {
             let id = identifier(text(doc, child(doc, nodes, 2 * i)?)?)?
             let value = child(doc, nodes, 2 * i + 1)?
-            traits.insert(move id, parse_grants(doc, value, commands, false, false)?)
+            traits.insert(move id, parse_grants(doc, value, commands, false)?)
         }
     }
     traits
@@ -98,7 +96,7 @@ priv fn parse_items(doc: yaml.Doc, root: yaml.NodeId, commands: Map<str, Command
             let .Literal(sides) = parse_die(doc, required(doc, value, "damage")?)? else {
                 fail .Invalid("expected a fixed item die")
             }
-            let grants = parse_grants(doc, required(doc, value, "grants")?, commands, false, true)?
+            let grants = parse_grants(doc, required(doc, value, "grants")?, commands, true)?
             items.insert(move id, ItemDefinition { label, sides, grants })
         }
     }

@@ -32,6 +32,7 @@ priv struct Entity {
 priv enum Value {
     Literal(u64),
     Field(str),
+    WeaponOrField(str),
 }
 
 priv enum Step {
@@ -40,11 +41,16 @@ priv enum Step {
     IfAtLeast { label: str, field: str, steps: Vec<Step> },
     Reduce { field: str, label: str },
     Call(str),
+    Equip,
+    Stow,
+    ReduceBy { field: str, amount: Amount },
 }
 
 priv struct Minimum { field: str, amount: u64 }
 
 priv struct Command {
+    label: str,
+    input: InputSpec,
     minimums: Vec<Minimum>,
     body: Body,
 }
@@ -52,7 +58,6 @@ priv struct Command {
 priv enum Body {
     Resolve(Vec<Step>),
     Walk(Walk),
-    Discover(DiscoveredAction),
 }
 
 pub struct Game {
@@ -91,7 +96,6 @@ priv fn meets(entity: Entity, requirements: Vec<Minimum>) -> bool fails { Error 
 priv struct Staged {
     state: Projection,
     batch: Batch,
-    draw_index: u64,
     steps_left: u64,
 }
 
@@ -99,7 +103,6 @@ priv fn begin(game: Game, actor: str, command: str) -> Staged {
     Staged {
         state: game.state.clone(),
         batch: Batch { actor: actor.clone(), command: command.clone(), facts: [] },
-        draw_index: 0,
         steps_left: 1024,
     }
 }
@@ -114,10 +117,14 @@ priv fn decrease(mut staged: Staged, index: u64, field: str, amount: u64, exact:
     }))
 }
 
-priv fn Value.read(value: Value, actor: Entity) -> u64 fails { Error } {
+priv fn Value.read(value: Value, actor: Entity, weapon: Option<u64>) -> u64 fails { Error } {
     match value {
         .Literal(number) => number,
         .Field(field) => read_field(actor, field)?,
+        .WeaponOrField(field) => {
+            if weapon is .Some(sides) { return sides }
+            read_field(actor, field)?
+        },
     }
 }
 
@@ -136,10 +143,19 @@ priv fn record_roll(mut staged: Staged, actor: u64, label: str, sides: u64,
     roll
 }
 
-// Conditionals share the caller's roll scope. Delegation gets its own scope,
-// but all calls in the root share the draw cursor and ordered fact batch.
+// The bound die comes from the live granting copy, never the request.
+priv struct Bindings { actor: u64, target: u64, weapon: Option<u64>, item: Option<str> }
+
+priv fn target_binding(actor: u64, target: u64) -> Bindings {
+    Bindings { actor, target, weapon: .None, item: .None }
+}
+
+// Conditionals share the caller's roll scope. Fixed calls forward bindings,
+// get their own roll scope and share the root's draw source and fact batch.
 priv fn resolve(program: Vec<Step>, commands: Map<str, Command>, mut staged: Staged,
-                actor: u64, target: u64, draws: [u64], mut rolls: Vec<Roll>) fails { Error } {
+                binding: Bindings, draw: u64 -> u64, mut rolls: Vec<Roll>) fails { Error } {
+    let actor = binding.actor
+    let target = binding.target
     for step in program {
         if staged.steps_left == 0 { fail .Invalid("resolution step limit exceeded") }
         staged.steps_left -= 1
@@ -148,18 +164,15 @@ priv fn resolve(program: Vec<Step>, commands: Map<str, Command>, mut staged: Sta
                 decrease(mut staged, actor, field, amount, true)?
             },
             .Roll { label, sides, bonus } => {
-                let die = sides.read(staged.state.entities[actor])?
-                let modifier = bonus.read(staged.state.entities[actor])?
+                let die = sides.read(staged.state.entities[actor], binding.weapon)?
+                let modifier = bonus.read(staged.state.entities[actor], binding.weapon)?
                 if die == 0 || die > std.u64.MAX - modifier { fail .Invalid("invalid roll range") }
-                let i = staged.draw_index
-                if i >= draws.len() { fail .InvalidDraw }
-                let roll = record_roll(mut staged, actor, label, die, draws[i], modifier)?
-                staged.draw_index += 1
+                let roll = record_roll(mut staged, actor, label, die, draw(die), modifier)?
                 rolls.push(move roll)
             },
             .IfAtLeast { label, field, steps } => {
                 if roll_total(rolls, label)? >= read_field(staged.state.entities[target], field)? {
-                    resolve(steps, commands, mut staged, actor, target, draws, mut rolls)?
+                    resolve(steps, commands, mut staged, binding, draw, mut rolls)?
                 }
             },
             .Reduce { field, label } => {
@@ -175,7 +188,23 @@ priv fn resolve(program: Vec<Step>, commands: Map<str, Command>, mut staged: Sta
                     target: staged.state.entities[target].id.clone(),
                 })
                 let nested: Vec<Roll> = []
-                resolve(steps, commands, mut staged, actor, target, draws, mut nested)?
+                resolve(steps, commands, mut staged, binding, draw, mut nested)?
+            },
+            .Equip => {
+                let .Some(item) = binding.item else { fail .InvalidArguments }
+                change_hand(mut staged, actor, .Some(item.clone()))
+            },
+            .Stow => change_hand(mut staged, actor, .None),
+            .ReduceBy { field, amount } => {
+                let reduction = match amount {
+                    .Fixed(n) => n,
+                    .Die(sides) => record_roll(mut staged, actor, field, sides, draw(sides), 0)?.total,
+                    .BoundItemDie => {
+                        let .Some(sides) = binding.weapon else { fail .NotGranted }
+                        record_roll(mut staged, actor, field, sides, draw(sides), 0)?.total
+                    },
+                }
+                decrease(mut staged, target, field, reduction, false)?
             },
         }
     }
@@ -189,16 +218,21 @@ priv fn check_actor(game: Game, actor: str, command: str) -> u64 fails { Error }
     index
 }
 
-/// Draws are faces in execution order; unused draws are ignored.
-/// Failed commands leave the game untouched, including its history.
+/// Compatibility entry point for a direct actor grant with a legacy target.
 pub fn Game.issue(mut game: Game, actor: str, command: str, target: str, draws: [u64]) -> Receipt fails { Error } {
     let from_index = check_actor(game, actor, command)?
     let to_index = entity_index(game.state, target)?
     let .Some(definition) = game.commands.get_view(command) else { fail .NotGranted }
-    if definition.body is .Discover(_) { fail .Invalid("this command requires discovery submission") }
     let .Resolve(steps) = definition.body else { fail .Invalid("this command takes a route") }
+    if definition.input != .LegacyTarget { fail .Invalid("this command requires discovery submission") }
     let staged = begin(game, actor, command)
     let rolls: Vec<Roll> = []
-    resolve(steps, game.commands, mut staged, from_index, to_index, draws, mut rolls)?
+    let next: u64 = 0
+    resolve(steps, game.commands, mut staged, target_binding(from_index, to_index), { _ =>
+        if next >= draws.len() { return 0 }
+        let face = draws[next]
+        next += 1
+        face
+    }, mut rolls)?
     commit_issue(mut game, move staged)
 }

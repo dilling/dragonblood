@@ -41,11 +41,11 @@ The graph should show `ruleset` → `engine` as a test dependency and `engine`
 → `yaml` as a library dependency, with no engine dependency on `ruleset`.
 The `dylib` build checks native code generation (expect a Mach-O arm64 library);
 it is not a C API or an input to the test. Blood compiles the test against the
-[engine package](packages/engine) directly. Expect `executed=24 passed=24 failed=0`:
-14 existing tests (including Gatehouse) and 10 discovery tests. See the
-[ruleset runbook](packages/ruleset/README.md) for the Gatehouse and
-[discovery round-trip](packages/ruleset/README.md#run-the-discovery-round-trip)
-demonstrations.
+[engine package](packages/engine) directly. Expect `executed=32 passed=32 failed=0`:
+14 M1 tests, 10 discovery regressions, and 8 mixed Gatehouse tests. See the
+[mixed Gatehouse runbook](packages/ruleset/mixed-gatehouse.md) for the player
+trace and controls, and the [ruleset README](packages/ruleset/README.md) for
+the original demonstrations.
 
 ## Project coordination
 

@@ -16,9 +16,15 @@ priv fn displayed(grants: Vec<engine.Grant>, label: str) -> Option<engine.Grant>
     found
 }
 
+priv fn finite(input: engine.Input) -> Vec<engine.Candidate> {
+    if input.choices is .Finite(candidates) { return candidates.clone() }
+    assert false
+    []
+}
+
 priv fn choice(input: engine.Input, label: str) -> engine.Reference {
     let found: Option<engine.Reference> = .None
-    for candidate in input.candidates {
+    for candidate in finite(input) {
         if candidate.label != label { continue }
         assert found.is_none()
         found = .Some(candidate.reference.clone())
@@ -32,16 +38,21 @@ priv fn draft(catalog: engine.Catalog, label: str, pick_label: str) -> engine.Re
     discovery_request(catalog, grant.handle) { input => choice(input, pick_label) }
 }
 
+priv fn no_offer(_: engine.Offer) -> bool {
+    assert false
+    false
+}
+
 priv fn play(mut game: engine.Game, actor: str, label: str, pick_label: str,
              die: u64, face: u64) -> engine.Receipt fails { engine.Error } {
     let catalog = game.discover(actor)?
     let request = draft(catalog, label, pick_label)?
     let draws: u64 = 0
-    let receipt = game.submit(request) { sides =>
+    let receipt = game.submit_with_choices(request, { sides =>
         assert sides == die
         draws += 1
         face
-    }?
+    }, no_offer)?
     assert draws == (if die == 0 { 0 } else { 1 })
     receipt
 }
@@ -52,9 +63,15 @@ priv fn same_grant(a: engine.Grant, b: engine.Grant) -> bool {
         || a.blocked != b.blocked || a.inputs.len() != b.inputs.len() { return false }
     for input in a.inputs {
         let .Some(other) = std.slice.find(b.inputs.view_of()) { x => x.name == input.name } else { return false }
-        if other.kind != input.kind || other.candidates.len() != input.candidates.len() { return false }
-        for value in input.candidates {
-            if !other.candidates.contains(value) { return false }
+        if other.kind != input.kind { return false }
+        if input.choices is .Finite(values) {
+            let .Finite(others) = other.choices else { return false }
+            if others.len() != values.len() { return false }
+            for value in values {
+                if !others.contains(value) { return false }
+            }
+        } else if input.choices != other.choices {
+            return false
         }
     }
     true
@@ -144,15 +161,15 @@ priv fn observe_equipment(frame: Frame, hp: u64, attacks: u64, equipped: Option<
     let attack_block: Option<engine.BlockReason> = if attacks == 0 { .Some(.Cost) } else { .None }
     assert unarmed.blocked == attack_block
     let guard: engine.Candidate = engine.Candidate { reference: .Entity("guard"), label: "Guard" }
-    assert unarmed.inputs == [engine.Input { name: "opponent", kind: .Entity, candidates: [guard] }]
+    assert unarmed.inputs == [engine.Input { name: "opponent", kind: .Entity, choices: .Finite([guard]) }]
     if equipped is .Some(instance) {
         let .Some(weapon) = displayed(grants, weapon_label) else { fail .NotGranted }
         assert weapon.source == .Equipped(instance.clone())
         assert weapon.inputs == unarmed.inputs && weapon.blocked == attack_block
-        assert equip.blocked == .Some(.OccupiedSlot) && equip.inputs[0].candidates.is_empty()
+        assert equip.blocked == .Some(.OccupiedSlot) && finite(equip.inputs[0]).is_empty()
         assert stow.blocked.is_none()
     } else {
-        assert equip.blocked.is_none() && equip.inputs[0].candidates.len() == 2
+        assert equip.blocked.is_none() && finite(equip.inputs[0]).len() == 2
         assert stow.blocked == .Some(.EmptySlot)
     }
     if weapon_label != "Greatsword Attack" { assert displayed(grants, "Greatsword Attack").is_none() }
@@ -254,7 +271,7 @@ test "discovery maintenance works after renaming both command and input" {
             assert initial[0].label == "Vent pressure" && initial[0].blocked.is_none()
             assert initial[0].inputs == [engine.Input {
                 name: input_name.clone(), kind: .Entity,
-                candidates: [engine.Candidate { reference: .Entity("coolant"), label: "Coolant" }],
+                choices: .Finite([engine.Candidate { reference: .Entity("coolant"), label: "Coolant" }]),
             }]
             let vent = play(mut game, "crew", "Vent pressure", "Coolant", 0, 0)?
             live.push(frame_at(game, actors)?)
