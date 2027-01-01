@@ -30,5 +30,13 @@ request returns its prior result; a different late answer is stale. Reassignment
 changes who can answer, not the prompt or the roll. Verify by revoking one
 controller during a pause, then answering through another.
 
+**Ordering versus acceptance.** Under the [turn-controller default](triggers-and-reactions.md#competing-reactions),
+route an ordering decision to the current turn actor, even inside another actor's
+reaction. The host identifies the controller; the engine need not know a player
+account. A human GM controlling that turn may choose. A computer ordering for that
+turn uses established initiative, even if a defender is player-controlled. The
+defender still answers its own offer. Record and reuse the order on resume and
+replay; do not consult whoever currently controls the actor to reconstruct it.
+
 **Open.** Timeout policy, unattended prompts and which operations are safe while
 another root is suspended. See [history](state-and-history.md).

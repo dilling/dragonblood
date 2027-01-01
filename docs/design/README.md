@@ -39,6 +39,8 @@ when a decision changes; preserve the reason and the superseded decision's sourc
 
 ## Read the YAML
 
+* [Mountain pass](../decisions/resolution/pass.yaml): two defenders, one parry.
+  Follow the [nested command tree and linear history](resolution.md#worked-example-two-defenders-one-parry).
 * [Station](../decisions/resolution/percentile.yaml): the smallest complete example.
   No initiative, class, level, HP, grid use or d20. Try its [live edit](../decisions/resolution/edit.yaml).
 * [Gatehouse](../decisions/resolution/encounter.yaml): traits, item-bound attacks,
