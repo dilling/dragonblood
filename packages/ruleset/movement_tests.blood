@@ -1,0 +1,180 @@
+namespace ruleset
+
+priv const START: engine.Square = engine.Square { x: 1, y: 0 }
+priv const INSIDE: engine.Square = engine.Square { x: 1, y: 1 }
+priv const EXIT: engine.Square = engine.Square { x: 2, y: 1 }
+priv const END: engine.Square = engine.Square { x: 3, y: 1 }
+
+priv fn first_crossing() -> engine.Crossing {
+    engine.Crossing { mover: "branna", origin: START, destination: INSIDE }
+}
+
+priv fn exit_offer() -> engine.Offer {
+    engine.Offer {
+        owner: "guard", prompt: "Make an Opportunity Attack?",
+        crossing: engine.Crossing { mover: "branna", origin: INSIDE, destination: EXIT },
+    }
+}
+
+test "Gatehouse Attack Move Attack are separate issues when the guard declines" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_gatehouse()?)?
+        let attack = game.issue("branna", "attack", "guard", [8, 5])?
+        assert attack.crossings.is_empty() && attack.choices.is_empty()
+        assert attack.rolls[0].total == 15 && attack.rolls[1].total == 9
+        assert game.field("guard", "hp")? == 21
+        assert game.field("scout", "hp")? == 12
+        assert game.field("branna", "attacks")? == 1
+        assert game.position("branna")? == START
+
+        let offered: u64 = 0
+        let moved = game.issue_route("branna", "move", [INSIDE, EXIT, END], []) { offer =>
+            assert offer == exit_offer()
+            offered += 1
+            false
+        }?
+        assert offered == 1
+        assert moved.choices == [engine.Choice { offer: exit_offer(), accepted: false }]
+        assert moved.rolls.is_empty()
+        assert moved.crossings == [
+            first_crossing(), exit_offer().crossing,
+            engine.Crossing { mover: "branna", origin: EXIT, destination: END },
+        ]
+        assert moved.changes == [
+            engine.Change { entity: "branna", field: "movement", before: 30, after: 25 },
+            engine.Change { entity: "branna", field: "movement", before: 25, after: 20 },
+            engine.Change { entity: "branna", field: "movement", before: 20, after: 15 },
+        ]
+        assert game.position("branna")? == END
+        assert game.field("branna", "movement")? == 15
+        assert game.field("branna", "hp")? == 49
+        assert game.field("branna", "attacks")? == 1
+        assert game.field("guard", "reactions")? == 1
+        assert game.field("scout", "hp")? == 12
+
+        let follow_up = game.issue("branna", "attack", "scout", [6, 4])?
+        assert follow_up.rolls == [
+            engine.Roll { label: "hit", sides: 20, face: 6, bonus: 7, total: 13 },
+            engine.Roll { label: "damage", sides: 8, face: 4, bonus: 4, total: 8 },
+        ]
+        assert follow_up.changes == [
+            engine.Change { entity: "branna", field: "attacks", before: 1, after: 0 },
+            engine.Change { entity: "scout", field: "hp", before: 12, after: 4 },
+        ]
+        assert follow_up.crossings.is_empty() && follow_up.choices.is_empty()
+        assert game.field("scout", "hp")? == 4
+        assert game.field("branna", "attacks")? == 0
+    }
+}
+
+test "Gatehouse accepts the reaction inside Move and continues before issuing a follow-up" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_gatehouse()?)?
+        let attack = game.issue("branna", "attack", "guard", [8, 5])?
+        assert attack.rolls.len() == 2
+        let moved = game.issue_route("branna", "move", [INSIDE, EXIT, END], [13, 5]) { offer =>
+            assert offer == exit_offer()
+            true
+        }?
+        assert moved.choices == [engine.Choice { offer: exit_offer(), accepted: true }]
+        assert moved.rolls == [
+            engine.Roll { label: "hit", sides: 20, face: 13, bonus: 4, total: 17 },
+            engine.Roll { label: "damage", sides: 6, face: 5, bonus: 2, total: 7 },
+        ]
+        assert moved.changes == [
+            engine.Change { entity: "branna", field: "movement", before: 30, after: 25 },
+            engine.Change { entity: "guard", field: "reactions", before: 1, after: 0 },
+            engine.Change { entity: "branna", field: "hp", before: 49, after: 42 },
+            engine.Change { entity: "branna", field: "movement", before: 25, after: 20 },
+            engine.Change { entity: "branna", field: "movement", before: 20, after: 15 },
+        ]
+        assert moved.crossings == [
+            first_crossing(), exit_offer().crossing,
+            engine.Crossing { mover: "branna", origin: EXIT, destination: END },
+        ]
+        assert game.position("branna")? == END
+        assert game.field("branna", "hp")? == 42
+        assert game.field("branna", "movement")? == 15
+        assert game.field("guard", "reactions")? == 0
+        assert game.field("branna", "attacks")? == 1
+        let follow_up = game.issue("branna", "attack", "scout", [6, 4])?
+        assert follow_up.rolls[0].total == 13 && follow_up.rolls[1].total == 8
+        assert follow_up.choices.is_empty()
+        assert game.field("scout", "hp")? == 4
+        assert game.field("branna", "attacks")? == 0
+    }
+}
+
+test "Gatehouse accepts but incapacitation stops before the exit crossing" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_gatehouse()?.replace("hp: 49", "hp: 7"))?
+        let attack = game.issue("branna", "attack", "guard", [8, 5])?
+        assert attack.rolls.len() == 2
+        let moved = game.issue_route("branna", "move", [INSIDE, EXIT, END], [13, 5]) { _ => true }?
+        assert moved.choices == [engine.Choice { offer: exit_offer(), accepted: true }]
+        assert moved.rolls.len() == 2 && moved.rolls[1].total == 7
+        assert moved.crossings == [first_crossing()]
+        assert moved.changes == [
+            engine.Change { entity: "branna", field: "movement", before: 30, after: 25 },
+            engine.Change { entity: "guard", field: "reactions", before: 1, after: 0 },
+            engine.Change { entity: "branna", field: "hp", before: 7, after: 0 },
+        ]
+        assert game.position("branna")? == INSIDE
+        assert game.field("branna", "movement")? == 25
+        assert game.field("branna", "hp")? == 0
+        assert game.field("guard", "reactions")? == 0
+        let follow_up = try game.issue("branna", "attack", "scout", [6, 4])
+        assert follow_up is .Err(.RequirementFailed)
+        assert game.field("branna", "attacks")? == 1
+        assert game.field("guard", "hp")? == 21
+        assert game.field("scout", "hp")? == 12
+    }
+}
+
+test "Gatehouse rejects an invalid tail before its valid prefix can move or offer" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_gatehouse()?)?
+        let offered: u64 = 0
+        let skipped = engine.Square { x: 0, y: 1 }
+        let result = try game.issue_route("branna", "move", [INSIDE, EXIT, skipped], [13, 5]) { _ =>
+            offered += 1
+            true
+        }
+        assert result is .Err(.Invalid { .. })
+        assert offered == 0
+        assert game.position("branna")? == START
+        assert game.field("branna", "movement")? == 30
+        assert game.field("branna", "hp")? == 49
+        assert game.field("guard", "reactions")? == 1
+    }
+}
+
+test "Gatehouse invalid reaction draw leaves even the valid route prefix uncommitted" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_gatehouse()?)?
+        let result = try game.issue_route("branna", "move", [INSIDE, EXIT, END], [13, 7]) { _ => true }
+        assert result is .Err(.InvalidDraw)
+        assert game.position("branna")? == START
+        assert game.field("branna", "movement")? == 30
+        assert game.field("branna", "hp")? == 49
+        assert game.field("guard", "reactions")? == 1
+    }
+}
+
+test "Gatehouse reload changes exit and crossing cost, with no offer from an ineligible owner" {
+    provide { std.sys.Host } {
+        let source = read_gatehouse()?.replace("reach: 1", "reach: 2").replace("amount: 5", "amount: 4")
+        let game = engine.load(source)?
+        let moved = game.issue_route("branna", "move", [INSIDE, EXIT, END], []) { _ => false }?
+        assert moved.choices.len() == 1
+        assert moved.choices[0].offer.crossing.origin == EXIT
+        assert moved.choices[0].offer.crossing.destination == END
+        assert game.field("branna", "movement")? == 18
+
+        let ineligible = engine.load(source.replace("\n    reactions: 1\n", "\n    reactions: 0\n"))?
+        let moved_alone = ineligible.issue_route("branna", "move", [INSIDE, EXIT, END], []) { _ => true }?
+        assert moved_alone.choices.is_empty() && moved_alone.rolls.is_empty()
+        assert ineligible.position("branna")? == END
+        assert ineligible.field("guard", "reactions")? == 0
+    }
+}

@@ -82,9 +82,66 @@ priv fn parse_steps(doc: yaml.Doc, seq: yaml.NodeId, mut labels: Set<str>) -> Ve
     steps
 }
 
-priv fn parse_entity(doc: yaml.Doc, id: str, node: yaml.NodeId, commands: Map<str, Vec<Step>>) -> Entity fails { Error } {
+priv fn parse_requirements(doc: yaml.Doc, node: yaml.NodeId) -> Vec<Minimum> fails { Error } {
+    let .Some(requirements) = doc.get(node, "requires") else { return [] }
+    if doc.kind(requirements) != .Map || doc.pair_count(requirements) == 0 {
+        fail .Invalid("expected field minimums in requires")
+    }
+    let minimums = Vec.new<Minimum>()
+    for i in 0..doc.pair_count(requirements) {
+        let field = identifier(text(doc, child(doc, requirements, 2 * i)?)?)?
+        let amount = number(doc, child(doc, requirements, 2 * i + 1)?)?
+        minimums.push(Minimum { field, amount })
+    }
+    minimums
+}
+
+priv fn parse_exit_offer(doc: yaml.Doc, node: yaml.NodeId, actors: yaml.NodeId) -> ExitOffer fails { Error } {
+    let minimums = parse_requirements(doc, node)?
+    let expected = if minimums.is_empty() { 4 } else { 5 }
+    if doc.pair_count(node) != expected { fail .Invalid("expected owner, leaves_reach, offer and resolve") }
+    let owner = identifier(text(doc, required(doc, node, "owner")?)?)?
+    if doc.get(actors, owner).is_none() { fail .Invalid("unknown offer owner: $owner") }
+    let reach = field_name(text(doc, required(doc, node, "leaves_reach")?)?, "self.")?
+    let prompt = text(doc, required(doc, node, "offer")?)?
+    let labels = Set.new<str>()
+    let steps = parse_steps(doc, required(doc, node, "resolve")?, mut labels)?
+    ExitOffer { owner, reach, minimums, prompt, steps }
+}
+
+priv fn parse_walk(doc: yaml.Doc, node: yaml.NodeId, actors: yaml.NodeId) -> Walk fails { Error } {
+    let before_crossing: Option<ExitOffer> = if doc.get(node, "before_crossing") is .Some(trigger) {
+        .Some(parse_exit_offer(doc, trigger, actors)?)
+    } else { .None }
+    let expected = if before_crossing.is_some() { 3 } else { 2 }
+    if doc.pair_count(node) != expected { fail .Invalid("expected spend, amount and optional before_crossing") }
+    let field = field_name(text(doc, required(doc, node, "spend")?)?, "self.")?
+    let amount = number(doc, required(doc, node, "amount")?)?
+    if amount == 0 { fail .Invalid("expected positive crossing cost") }
+    Walk { field, amount, before_crossing }
+}
+
+priv fn parse_command(doc: yaml.Doc, node: yaml.NodeId, actors: yaml.NodeId) -> Command fails { Error } {
+    let minimums = parse_requirements(doc, node)?
+    let expected = if minimums.is_empty() { 1 } else { 2 }
+    if doc.pair_count(node) != expected { fail .Invalid("expected resolve or walk, with optional requires") }
+    let body = if doc.get(node, "walk") is .Some(walk) {
+        Body.Walk(parse_walk(doc, walk, actors)?)
+    } else {
+        let labels = Set.new<str>()
+        Body.Resolve(parse_steps(doc, required(doc, node, "resolve")?, mut labels)?)
+    }
+    Command { minimums, body }
+}
+
+priv fn parse_square(doc: yaml.Doc, node: yaml.NodeId) -> Square fails { Error } {
+    if doc.kind(node) != .Seq || doc.child_count(node) != 2 { fail .Invalid("expected position [x, y]") }
+    Square { x: number(doc, child(doc, node, 0)?)?, y: number(doc, child(doc, node, 1)?)? }
+}
+
+priv fn parse_entity(doc: yaml.Doc, id: str, node: yaml.NodeId, commands: Map<str, Command>) -> Entity fails { Error } {
     if doc.kind(node) != .Map { fail .Invalid("expected entity fields") }
-    let entity = Entity { id: id.clone(), fields: Map.new<str, u64>(), grants: [] }
+    let entity = Entity { id: id.clone(), fields: Map.new<str, u64>(), grants: [], position: .None }
     for i in 0..doc.pair_count(node) {
         let key = identifier(text(doc, child(doc, node, 2 * i)?)?)?
         let value = child(doc, node, 2 * i + 1)?
@@ -95,6 +152,8 @@ priv fn parse_entity(doc: yaml.Doc, id: str, node: yaml.NodeId, commands: Map<st
                 if !commands.contains(command) { fail .Invalid("unknown grant: $command") }
                 entity.grants.push(move command)
             }
+        } else if key == "position" {
+            entity.position = .Some(parse_square(doc, value)?)
         } else {
             entity.fields.insert(move key, number(doc, value)?)
         }
@@ -121,14 +180,11 @@ pub fn load(source: str) -> Game fails { Error } {
         fail .Invalid("expected nonempty commands and entities maps")
     }
 
-    let commands = Map.new<str, Vec<Step>>()
+    let commands = Map.new<str, Command>()
     for i in 0..doc.pair_count(definitions) {
         let key = identifier(text(doc, child(doc, definitions, 2 * i)?)?)?
         let body = child(doc, definitions, 2 * i + 1)?
-        if doc.pair_count(body) != 1 { fail .Invalid("expected resolve") }
-        let labels = Set.new<str>()
-        let steps = parse_steps(doc, required(doc, body, "resolve")?, mut labels)?
-        commands.insert(move key, move steps)
+        commands.insert(move key, parse_command(doc, body, actors)?)
     }
     let entities = Vec.new<Entity>()
     for i in 0..doc.pair_count(actors) {

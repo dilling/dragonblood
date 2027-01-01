@@ -1,15 +1,26 @@
-# Reduced Gatehouse: one issued attack uses one of Branna's two attacks.
+# Reduced Gatehouse: independently issue Attack, Move, and Attack.
 entities:
   branna:
-    grants: [attack]
+    grants: [attack, move]
+    position: [1, 0]
     attacks: 2
+    movement: 30
     hp: 49
+    ac: 17
   guard:
+    position: [0, 0]
     hp: 30
     ac: 15
+    reach: 1
+    reactions: 1
+  scout:
+    position: [2, 0]
+    hp: 12
+    ac: 13
 
 commands:
   attack:
+    requires: {hp: 1}
     resolve:
       - spend: self.attacks
         amount: 1
@@ -23,3 +34,26 @@ commands:
             bonus: 4
           - reduce: target.hp
             amount: damage.total
+  move:
+    requires: {hp: 1}
+    walk:
+      spend: self.movement
+      amount: 5
+      before_crossing:
+        owner: guard
+        leaves_reach: self.reach
+        requires: {hp: 1, reactions: 1}
+        offer: Make an Opportunity Attack?
+        resolve:
+          - spend: self.reactions
+            amount: 1
+          - roll: d20
+            as: hit
+            bonus: 4
+          - if: hit.total >= target.ac
+            then:
+              - roll: d6
+                as: damage
+                bonus: 2
+              - reduce: target.hp
+                amount: damage.total

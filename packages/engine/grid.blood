@@ -1,0 +1,99 @@
+namespace engine
+
+@derive(Copy, Eq, Show)
+pub struct Square { x: u64, y: u64 }
+
+@derive(Eq, Show)
+pub struct Crossing { mover: str, origin: Square, destination: Square }
+
+@derive(Eq, Show)
+pub struct Offer { owner: str, prompt: str, crossing: Crossing }
+
+@derive(Eq, Show)
+pub struct Choice { offer: Offer, accepted: bool }
+
+priv struct Walk {
+    field: str,
+    amount: u64,
+    before_crossing: Option<ExitOffer>,
+}
+
+priv struct ExitOffer {
+    owner: str,
+    reach: str,
+    minimums: Vec<Minimum>,
+    prompt: str,
+    steps: Vec<Step>,
+}
+
+priv fn distance(a: Square, b: Square) -> u64 {
+    let dx = std.num.max(a.x, b.x) - std.num.min(a.x, b.x)
+    let dy = std.num.max(a.y, b.y) - std.num.min(a.y, b.y)
+    std.num.max(dx, dy)
+}
+
+priv fn Entity.square(entity: Entity) -> Square fails { Error } {
+    let .Some(square) = entity.position else { fail .MissingField("position") }
+    square
+}
+
+pub fn Game.position(game: Game, id: str) -> Square fails { Error } {
+    game.entities[entity_index(game, id)?].square()?
+}
+
+priv fn validate_route(start: Square, route: [Square]) fails { Error } {
+    if route.is_empty() { fail .Invalid("expected a nonempty route") }
+    let origin = start
+    for destination in route {
+        if distance(origin, destination) != 1 { fail .Invalid("noncontiguous route") }
+        origin = destination
+    }
+}
+
+priv fn ExitOffer.matches(trigger: ExitOffer, owner: Entity, crossing: Crossing) -> bool fails { Error } {
+    if owner.id == crossing.mover || !meets(owner, trigger.minimums)? { return false }
+    let position = owner.square()?
+    let reach = read_field(owner, trigger.reach)?
+    distance(position, crossing.origin) <= reach && distance(position, crossing.destination) > reach
+}
+
+/// Issue one route command, supplying destinations (not the starting square).
+/// The synchronous choice handler sees the eligible offer before its crossing.
+/// If the mover no longer meets the command requirements, completed work stands.
+/// On error the game is untouched; a notification already sent cannot be undone.
+pub fn Game.issue_route(mut game: Game, actor: str, command: str, route: [Square],
+                        draws: [u64], choose: Offer -> bool) -> Receipt fails { Error } {
+    let mover = check_actor(game, actor, command)?
+    let .Some(definition) = game.commands.get_view(command) else { fail .NotGranted }
+    let .Walk(walk) = definition.body else { fail .Invalid("this command takes a target") }
+    let origin = game.entities[mover].square()?
+    validate_route(origin, route)?
+    if route.len() > read_field(game.entities[mover], walk.field)? / walk.amount { fail .Insufficient }
+
+    let staged = game.entities.clone()
+    let receipt = empty_receipt()
+    for destination in route {
+        let crossing = Crossing { mover: actor.clone(), origin, destination }
+        if walk.before_crossing is .Some(trigger) {
+            let owner = entity_index(game, trigger.owner)?
+            if trigger.matches(staged[owner], crossing)? {
+                let offer = Offer { owner: trigger.owner.clone(), prompt: trigger.prompt.clone(), crossing: crossing.clone() }
+                let accepted = choose(offer)
+                receipt.choices.push(Choice { offer, accepted })
+                if accepted {
+                    let first_roll = receipt.rolls.len()
+                    resolve(trigger.steps, mut staged, owner, mover, draws, first_roll, mut receipt)?
+                }
+            }
+        }
+        if !meets(staged[mover], definition.minimums)? || read_field(staged[mover], walk.field)? < walk.amount {
+            break
+        }
+        receipt.changes.push(decrease(mut staged[mover], walk.field, walk.amount, true)?)
+        staged[mover].position = .Some(destination)
+        receipt.crossings.push(move crossing)
+        origin = destination
+    }
+    game.entities = move staged
+    receipt
+}
