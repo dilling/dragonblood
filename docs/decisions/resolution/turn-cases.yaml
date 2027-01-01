@@ -1,0 +1,90 @@
+# Acceptance examples, not game definitions or a test runner.
+# Fresh gatehouse state per case. Unlisted optional prompts are declined.
+# Dice are supplied in draw order. Coordinates are absolute.
+definition: gatehouse
+cases:
+  change_weapon:
+    issue: {actor: branna, command: attack, source: iron_blade}
+    answers:
+      - {actor: branna, choose: guard}
+      - {actor: branna, stow: true}
+      - {actor: branna, move: [[1, 1]]}
+      - {actor: branna, choose: guard}
+      - {actor: branna, choose: chain}
+    dice: [10, 2, 3, 11, 4]
+    expect:
+      branna: {position: [1, 1], movement: 25, action: 0, main_hand: chain}
+      guard: {hp: 13, reactions: 1}
+      attached: {feature: sapped, source: branna, owner: guard}
+      attack_grant_source: chain
+    undo:
+      branna: {position: [1, 0], movement: 30, action: 1, main_hand: iron_blade}
+      guard: {hp: 30, reactions: 1}
+      absent: [sapped]
+
+  reaction_stops_move:
+    given: {branna.hp: 5}
+    issue: {actor: branna, command: attack, source: iron_blade}
+    answers:
+      - {actor: branna, choose: guard}
+      - {actor: branna, stow: true}
+      - {actor: branna, move: [[1, 1], [2, 1]]}
+      - {actor: guard, opportunity_attack: true}
+    dice: [10, 2, 3, 15, 2, 2]
+    expect:
+      branna: {position: [1, 1], movement: 25, action: 0, hp: 0, immobilized: false}
+      guard: {hp: 21, reactions: 0}
+      absent: [main_hand_grant, second_target_prompt, plate_trigger]
+    undo:
+      branna: {position: [1, 0], movement: 30, action: 1, hp: 5, main_hand: iron_blade}
+      guard: {hp: 30, reactions: 1}
+
+  inspiration_on_disadvantage:
+    given:
+      branna.inspiration: 1
+      effects.sap_probe: {feature: sapped, owner: branna, source: guard}
+    issue: {actor: branna, command: attack, source: iron_blade}
+    answers:
+      - {actor: branna, choose: guard}
+      - {actor: branna, heroic_inspiration: true}
+      - {actor: branna, die_index: 0}
+      - {actor: branna, stop: true}
+    dice: [8, 17, 2]
+    expect:
+      original_faces: [8, 17]
+      effective_faces: [2, 17]
+      attack_total: 9
+      branna: {action: 0, inspiration: 0}
+      guard: {hp: 30}
+      absent: [sap_probe]
+
+  gm_check_reroll:
+    given: {branna.inspiration: 1}
+    issue: {actor: gm, command: strength_check, subject: branna, dc: 15}
+    answers:
+      - {actor: branna, heroic_inspiration: true}
+      - {actor: branna, die_index: 0}
+    dice: [8, 11]
+    expect:
+      check_finished: {total: 15, passed: true}
+      branna: {inspiration: 0, second_wind: 3}
+      absent: [tactical_mind_prompt]
+
+  surge_is_not_magic:
+    given: {branna.action: 0}
+    # Test-only grant. This examines payment eligibility, not spellcasting.
+    probe:
+      grant_to: branna
+      command: magic_probe
+      definition:
+        requires: self == turn and self.action > 0
+        resolve:
+          - spend: self.action
+            amount: 1
+          - record: magic_paid
+    issue: {actor: branna, command: action_surge}
+    expect:
+      branna: {surge: 0, surge_action: 1, action: 0, bonus_action: 1}
+      enabled: [attack]
+      disabled: [magic_probe, action_surge]
+      absent: [magic_paid]

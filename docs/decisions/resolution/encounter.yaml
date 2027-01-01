@@ -17,6 +17,8 @@ example:
       proficiency: 3
       second_wind: 3
       surge: 1
+      surge_action: 0
+      inspiration: 0
       bonus_action: 1
       savage_uses: 1
       action: 1
@@ -26,6 +28,7 @@ example:
       grants: [move, action_surge, use_second_wind]
       inventory:
         iron_blade: greatsword
+        chain: flail
       equipped: {main_hand: iron_blade}
       features:
         - extra_attack
@@ -35,6 +38,9 @@ example:
         - tactical_shift
         - remarkable_movement
         - greatsword_graze
+        - flail_sap
+        - heroic_inspiration
+        - resourceful
         - savage_attacker
         - refresh_savage_attacker
 
@@ -66,6 +72,16 @@ example:
     venom_1: {feature: poisoned, owner: scout, source: branna}
 
 items:
+  flail:
+    name: Flail
+    tags: [weapon, martial]
+    mastery: sap
+    damage: 1d8
+    equipped:
+      grants:
+        - command: attack
+          with: {weapon: source}
+
   greatsword:
     name: Greatsword
     tags: [weapon, martial]
@@ -85,6 +101,8 @@ fields:
   proficiency: integer
   second_wind: counter
   surge: counter
+  surge_action: counter
+  inspiration: counter
   bonus_action: counter
   savage_uses: counter
   speed: integer
@@ -121,6 +139,10 @@ commands:
         then:
           - set: actor.action
             value: 1
+      - if: has(actor.surge_action)
+        then:
+          - set: actor.surge_action
+            value: 0
       - if: has(actor.movement)
         then:
           - set: actor.movement
@@ -134,7 +156,7 @@ commands:
           - set: actor.reactions
             value: 1
 
-  # Only the two Fighter resources in this fixture, not a complete rest.
+  # Fighter recovery. Resourceful listens for a completed Long Rest.
   rest:
     inputs: {subject: entity, long_rest: boolean}
     resolve:
@@ -144,12 +166,12 @@ commands:
         value: "if(long_rest, 3, min(3, subject.second_wind + 1))"
 
   action_surge:
-    requires: self == turn and self.surge > 0
+    requires: self == turn and self.hp > 0 and self.surge > 0 and self.surge_action == 0
     resolve:
       - spend: self.surge
         amount: 1
-      - set: self.action
-        value: self.action + 1
+      - set: self.surge_action
+        value: 1
 
   use_second_wind:
     requires: self == turn and self.bonus_action > 0 and self.second_wind > 0 and self.hp > 0
@@ -182,6 +204,7 @@ commands:
     defaults: {advantage: false, disadvantage: false}
     resolve:
       - roll: d20_test
+        roller: subject
         with: {advantage: advantage, disadvantage: disadvantage}
         as: initial
         bonuses: {ability: bonus}
@@ -191,22 +214,45 @@ commands:
     label: Attack
     inputs: {weapon: item}
     defaults: {count: 1}
-    requires: self == turn and self.action > 0 and self.hp > 0 and weapon == self.equipped.main_hand
+    requires: >
+      self == turn and self.hp > 0 and weapon == self.equipped.main_hand
+      and (self.action > 0 or (has(self.surge_action) and self.surge_action > 0))
     resolve:
       - repeat: count
+        while: self.hp > 0
         resolve:
+          - if: index > 0
+            then:
+              - offer: move
           - choose: target
             from: entities
             where: >
-              candidate != self and has(candidate.hp) and candidate.hp > 0
+              self.hp > 0 and candidate != self and has(candidate.hp) and candidate.hp > 0
               and adjacent(self, candidate)
             allow_stop: true
           - if: index == 0
             then:
-              - spend: self.action
-                amount: 1
+              - if: has(self.surge_action) and self.surge_action > 0
+                then:
+                  - spend: self.surge_action
+                    amount: 1
+                else:
+                  - spend: self.action
+                    amount: 1
+          - if: not has(self.equipped.main_hand)
+            then:
+              - choose: drawn
+                from: self.inventory
+                where: "'weapon' in candidate.tags"
+                allow_stop: true
+              - equip: drawn
+                slot: main_hand
           - call: strike
-            with: {weapon: weapon, target: target}
+            with: {weapon: self.equipped.main_hand, target: target}
+          - if: index == 0 and count > 1 and self.hp > 0
+            then:
+              - unequip: main_hand
+                optional: Stow your weapon after the first attack?
 
   strike:
     inputs: {weapon: item, target: entity}
@@ -284,6 +330,44 @@ commands:
         bonuses: {dexterity: self.dexterity_mod}
 
 features:
+  resourceful:
+    after: rest
+    when: self == args.subject and args.long_rest and self.inspiration == 0
+    resolve:
+      - set: self.inspiration
+        value: 1
+
+  heroic_inspiration:
+    after: dice_rolled
+    when: self == event.roller and self.inspiration > 0
+    optional: Spend Heroic Inspiration to reroll one die?
+    resolve:
+      - choose: die
+        from: event.dice
+      - spend: self.inspiration
+        amount: 1
+      - reroll: die
+
+  flail_sap:
+    after: weapon_hit
+    when: >
+      self == command.actor and args.weapon.definition == 'flail'
+      and args.weapon.mastery == 'sap'
+    resolve:
+      - attach: sapped
+        owner: args.target
+        source: self
+
+  sapped:
+    before: strike
+    when: self == command.actor
+    consume: true
+    resolve:
+      - enable: args.disadvantage
+    expires:
+      before: begin_turn
+      when: args.actor == source
+
   refresh_savage_attacker:
     after: begin_turn
     resolve:

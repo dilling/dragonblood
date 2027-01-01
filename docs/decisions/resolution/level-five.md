@@ -1,6 +1,6 @@
 # Level-five fighters: where the model holds and where it breaks
 
-Draft 5 · 2026-12-31 · [#1](https://github.com/dilling/dragonblood/issues/1) · design evidence, not system certification or agreed release scope.
+Draft 6 · 2026-12-31 · [#1](https://github.com/dilling/dragonblood/issues/1) · design evidence, not system certification or agreed release scope.
 
 Read [Branna](encounter.yaml) and [the sentry](pathfinder.yaml) side by side. Both swing greatswords. One command can buy **two attacks for one action**, **one attack for two actions**, or **one attack for a reaction**. Counting command calls cannot determine costs, number of rolls or how many attacks count toward a penalty. Each ruleset makes those decisions at the call site. The engine supplies neither an Attack action nor a d20 success rule.
 
@@ -18,7 +18,7 @@ In `~/repos/chatdnd` at `463445c`, [rolls.yml](https://github.com/dilling/chatdn
 | Interpret a roll | Pathfinder first compares total to DC, then shifts one degree on natural 1 or 20. | Natural 20 always wins |
 | Modify a provisional outcome | Tactical Mind adds a new die to the check, preserving the first roll. | Rerolling the first die |
 
-The old arbitrary expression override is intentionally absent. Before adding it back, try replacing a specific die after a roll (Heroic Inspiration). The current plan cannot express that cleanly. This is a genuine gap, not an invitation to embed scripts.
+The old arbitrary expression override is intentionally absent. Heroic Inspiration uses an individual die ID and a replacement fact instead. With disadvantage `[8,17]` rerolling the 8 into a 2 **lowers** the selected face to 2. It does not preserve the 8 or replace both dice. See [D20 Tests](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game#AdvantageDisadvantage) and [the test vectors](turn-cases.yaml).
 
 ## D&D 2024 — Champion 5
 
@@ -26,12 +26,12 @@ The old arbitrary expression override is intentionally absent. Before adding it 
 
 | Rule evidence | Shown | Remaining boundary |
 |---|---|---|
-| [Fighter](https://www.dndbeyond.com/sources/dnd/br-2024/character-classes#FighterClassFeatures), [Attack](https://www.dndbeyond.com/sources/dnd/br-2024/rules-glossary#AttackAction) | Pay once, choose targets independently, stop after one. Surge can fund another Attack but grants no Bonus Action. | A plain action counter cannot exclude Magic from Surge once Magic exists. No ordinary move or weapon swap between attacks. |
+| [Fighter](https://www.dndbeyond.com/sources/dnd/br-2024/character-classes#FighterClassFeatures), [Attack](https://www.dndbeyond.com/sources/dnd/br-2024/rules-glossary#AttackAction) | Pay once, optionally stow, move, choose a fresh target and draw. Surge funds another Attack but grants no Bonus Action. | Two weapon attacks starting armed. No general hand occupancy, dropped items or unrestricted interleaving. Magic is a payment test only. |
 | [Second Wind, Tactical Mind, Tactical Shift](https://www.dndbeyond.com/sources/dnd/br-2024/character-classes#FighterClassFeatures) | Three shared uses. Bonus Action heals d10+5, capped; optional 15 ft protected movement. Failed check can improve without triggering healing or movement. Short Rest restores one use, Long Rest all. | `rest` covers only Surge and Second Wind. No complete rest or hit-dice system. |
 | [Champion](https://www.dndbeyond.com/sources/dnd/br-2024/character-classes#Champion) | Critical threshold 19 on weapon attacks. The historical sheet omitted optional half-Speed movement after scoring a critical. It can happen outside the fighter's turn. | No unarmed strikes, Initiative or Athletics advantage. A generic Strength check must not automatically get that advantage. |
-| [Masteries](https://www.dndbeyond.com/sources/dnd/br-2024/equipment#MasteryProperties) | Branna, not every greatsword user, may Graze on a miss for 4 without damage dice. | Four selected weapon kinds at this level. Sap needs next-attack consumption, Slow a capped speed reduction, Vex a specific attacker-target pair with a next-turn deadline. No mastery swapping or ranged ammunition. |
+| [Masteries](https://www.dndbeyond.com/sources/dnd/br-2024/equipment#MasteryProperties) | Greatsword Graze on miss for 4 without damage dice. Flail Sap on hit attaches disadvantage to the target's next Strike, expiring at the source's next turn. | Two of four selected weapon kinds. All fixture attacks use Strike; future spell attacks must also consume Sap. Slow needs a capped speed reduction, Vex a specific attacker-target pair with a next-turn deadline. No mastery swapping or ranged ammunition. |
 | [Soldier](https://www.dndbeyond.com/sources/dnd/br-2024/character-origins#Soldier), [Savage Attacker](https://www.dndbeyond.com/sources/dnd/br-2024/feats#SavageAttacker), [damage](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game#DamageRolls) | Optional once per **turn**, not once per own turn. Compare two sets of weapon dice; add Strength once. | Draft interpretation: on a critical compare two critical-sized sets. No explicit combined example found. No rider dice. |
-| [Human](https://www.dndbeyond.com/sources/dnd/br-2024/character-origins#HumanTraits), [Heroic Inspiration](https://www.dndbeyond.com/sources/dnd/br-2024/rules-glossary#HeroicInspiration) | Not modeled. | Long Rest grant and immediate forced replacement of one chosen die require die identity, not just `total`. |
+| [Human](https://www.dndbeyond.com/sources/dnd/br-2024/character-origins#HumanTraits), [Heroic Inspiration](https://www.dndbeyond.com/sources/dnd/br-2024/rules-glossary#HeroicInspiration) | Long Rest grants one if absent. A chosen die is replaced before selection and bonuses. | The option to pass a duplicate grant to another eligible character isn't modeled. No simultaneous reroll arbitration. |
 
 **Timing assumptions to test:** `critical_hit` is recorded before weapon damage. Movement does not undo the confirmed hit; the next attack checks reach again. A 19 meeting the Champion threshold is treated as a hit even below AC; keep that interpretation visible until adjudicated. Neither interpretation belongs in engine code.
 
@@ -61,8 +61,16 @@ Use fresh setups unless a sequence is specified. Decline unrelated options. Thes
 | Starting runner Strides from `[1,0]` to `[1,1]`; accept reaction, face 8, damage 6 | Hit at 23 despite sentry's two prior attacks. Runner 55 HP; sentry retains attacks 2 and actions 0, loses reaction. Undo Stride restores the whole sequence. |
 | Degree subcommand: total 25 vs DC 40 on natural 20; total 31 vs DC 20 on natural 1 | Critical failure improves only to failure; critical success falls only to success. Neither face hardcodes a result. |
 
-## Design consequence
+## What the second pass changed
 
-The next hard case is **interleaving**, not another bonus formula. A second target prompt cannot represent “hit, walk around a corner, switch weapons, strike again.” Prefer keeping the attack allowance inside the root command and offering bounded calls to already-granted moves between strikes. Test this against cancellation, stale equipment and command undo before making it part of the language. The alternative, a persisted remaining-attack grant across independent commands, makes the intervening movement separately undoable. That is a product tradeoff, not an established rule of this engine.
+**Interleaving:** use [the first two turn cases](turn-cases.yaml) to compare a successful change of weapon against an interrupted route. The 2024 Attack rule permits one equip **or** unequip per attack. Stowing after the first and drawing before the second uses two distinct opportunities. A single free swap before either attack would overgrant. Branna can also keep her sword and only move. An accepted Move stays under the issued Attack for undo. The alternative, an outstanding attack entitlement across independent commands, would allow the movement to be undone separately.
+
+**A real remaining gap:** a character who finishes unarmed has no item-granted Attack in this model. Do not invent a silent re-equip. Before adding more weapon profiles, compare an actor-granted Attack that selects an eligible weapon against the existing item-granted shortcut. They must share one allowance and validate ownership at selection time.
+
+**Sap:** after `change_weapon`, begin the guard's turn and strike Branna. On faces `[18,4]`, keep 4, add 4 and miss AC 17. The next Strike has no Sap. Instead, begin Branna's turn before the guard attacks: the effect expires unused. A check against the guard, a miss with the flail or a different actor's attack must not consume or create Sap. Undo the triggering command to restore the exact instance.
+
+**Restricted payment:** keep `surge_action` distinct from the ordinary `action`. Prefer it for Attack when both are present; only the ordinary counter funds `magic_probe`. This preserves the option to use Magic later. The fixture assumes actions are only spendable on the actor's turn and clears unused credit on next turn entry. `begin_turn` cannot create credit. This approach is deliberately local: do not add a general payment solver until more overlapping restrictions justify it. `magic_probe` is a test-only command, not a spell or an assertion that Branna can cast one.
+
+**Verification:** `turn-cases.yaml` contains hand-authored expected observations, not a second rules language. `given` overrides initial values, `probe` adds a test definition and grant, `source` identifies the granting item, `die_index` names a die by displayed position only for the test (send its ID to the engine). `main_hand` abbreviates the equipped slot. Replay every case with a reload at each prompt, then undo and redo. Compare the exact final states, grant sources, prompt order and dice histories; redo must request no new input.
 
 These examples do not establish full game support. In particular, spells, sustained effects, multi-target responses, build validation, simultaneous choices and non-fighter class interactions remain untested. No new implementation scope is implied.
