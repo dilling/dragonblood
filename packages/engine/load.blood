@@ -1,0 +1,140 @@
+namespace engine
+
+priv fn required(doc: yaml.Doc, node: yaml.NodeId, key: str) -> yaml.NodeId fails { Error } {
+    let .Some(value) = doc.get(node, key) else { fail .Invalid("missing $key") }
+    value
+}
+
+priv fn child(doc: yaml.Doc, node: yaml.NodeId, index: u64) -> yaml.NodeId fails { Error } {
+    let .Some(value) = doc.at(node, index) else { fail .Invalid("missing child") }
+    value
+}
+
+priv fn text(doc: yaml.Doc, node: yaml.NodeId) -> str fails { Error } {
+    let .Some(value) = doc.as_str(node) else { fail .Invalid("expected scalar") }
+    value
+}
+
+priv fn number(doc: yaml.Doc, node: yaml.NodeId) -> u64 fails { Error } {
+    let .Some(value) = doc.as_u64(node) else { fail .Invalid("expected unsigned integer") }
+    value
+}
+
+priv fn identifier(move value: str) -> str fails { Error } {
+    if value.is_empty() { fail .Invalid("empty identifier") }
+    for i in 0..value.len() {
+        let b = value.byte(i)
+        if std.text.is_ascii_lower(b) { continue }
+        if i > 0 && (b == '_' || std.text.is_ascii_digit(b)) { continue }
+        fail .Invalid("invalid identifier: $value")
+    }
+    value
+}
+
+priv fn field_name(path: str, prefix: str) -> str fails { Error } {
+    let field = path.strip_prefix(prefix) catch { _ => fail .Invalid("expected $prefix field") }
+    identifier(move field)?
+}
+
+priv fn roll_label(path: str) -> str fails { Error } {
+    let label = path.strip_suffix(".total") catch { _ => fail .Invalid("expected roll total") }
+    identifier(move label)?
+}
+
+priv fn parse_steps(doc: yaml.Doc, seq: yaml.NodeId, mut labels: Set<str>) -> Vec<Step> fails { Error } {
+    if doc.kind(seq) != .Seq || doc.child_count(seq) == 0 { fail .Invalid("expected steps") }
+    let steps = Vec.new<Step>()
+    for i in 0..doc.child_count(seq) {
+        let node = child(doc, seq, i)?
+        let size = doc.pair_count(node)
+        if doc.get(node, "roll") is .Some(die) {
+            if size != 3 { fail .Invalid("expected roll, as and bonus") }
+            let label = identifier(text(doc, required(doc, node, "as")?)?)?
+            if !labels.insert(label.clone()) { fail .Invalid("duplicate roll: $label") }
+            let dice = text(doc, die)?
+            if !dice.starts_with("d") { fail .Invalid("expected dN") }
+            let sides = std.num.parse_u64(dice[1..dice.len()]) ?? 0
+            let bonus = number(doc, required(doc, node, "bonus")?)?
+            if sides == 0 || sides > std.u64.MAX - bonus { fail .Invalid("invalid roll range") }
+            steps.push(.Roll { label, sides, bonus })
+        } else if size != 2 {
+            fail .Invalid("expected a two-key operation")
+        } else if doc.get(node, "spend") is .Some(path) {
+            let field = field_name(text(doc, path)?, "self.")?
+            let amount = number(doc, required(doc, node, "amount")?)?
+            if amount == 0 { fail .Invalid("expected positive cost") }
+            steps.push(.Spend { field, amount })
+        } else if doc.get(node, "if") is .Some(condition) {
+            let parts = text(doc, condition)?.split(" >= ")
+            if parts.len() != 2 { fail .Invalid("expected roll.total >= target.field") }
+            let label = roll_label(parts[0])?
+            let field = field_name(parts[1], "target.")?
+            let nested = parse_steps(doc, required(doc, node, "then")?, mut labels)?
+            steps.push(.IfAtLeast { label, field, steps: nested })
+        } else if doc.get(node, "reduce") is .Some(path) {
+            let field = field_name(text(doc, path)?, "target.")?
+            let label = roll_label(text(doc, required(doc, node, "amount")?)?)?
+            steps.push(.Reduce { field, label })
+        } else {
+            fail .Invalid("unsupported operation")
+        }
+    }
+    steps
+}
+
+priv fn parse_entity(doc: yaml.Doc, id: str, node: yaml.NodeId, commands: Map<str, Vec<Step>>) -> Entity fails { Error } {
+    if doc.kind(node) != .Map { fail .Invalid("expected entity fields") }
+    let entity = Entity { id: id.clone(), fields: Map.new<str, u64>(), grants: [] }
+    for i in 0..doc.pair_count(node) {
+        let key = identifier(text(doc, child(doc, node, 2 * i)?)?)?
+        let value = child(doc, node, 2 * i + 1)?
+        if key == "grants" {
+            if doc.kind(value) != .Seq { fail .Invalid("expected grant list") }
+            for j in 0..doc.child_count(value) {
+                let command = text(doc, child(doc, value, j)?)?
+                if !commands.contains(command) { fail .Invalid("unknown grant: $command") }
+                entity.grants.push(move command)
+            }
+        } else {
+            entity.fields.insert(move key, number(doc, value)?)
+        }
+    }
+    entity
+}
+
+/// Parse one reduced definition. File access stays with the caller.
+pub fn load(source: str) -> Game fails { Error } {
+    let doc = yaml.Doc.parse(source, yaml.Options {
+        allow_duplicate_keys: false, max_depth: 16, max_nodes: 1024, max_input_bytes: 65536,
+    }) catch { e => fail .Invalid("YAML ${e.line}:${e.col}: ${e.msg}") }
+    if doc.doc_count() != 1 { fail .Invalid("expected one YAML document") }
+    for i in 0..doc.node_count() {
+        let node = yaml.NodeId { idx: i.to_u32() }
+        if doc.anchor(node).is_some() || doc.tag(node).is_some() || doc.kind(node) == .Alias {
+            fail .Invalid("anchors, tags and aliases are unsupported")
+        }
+    }
+    let .Some(root) = doc.doc_root(0) else { fail .Invalid("empty definition") }
+    let definitions = required(doc, root, "commands")?
+    let actors = required(doc, root, "entities")?
+    if doc.pair_count(root) != 2 || doc.pair_count(definitions) == 0 || doc.pair_count(actors) == 0 {
+        fail .Invalid("expected nonempty commands and entities maps")
+    }
+
+    let commands = Map.new<str, Vec<Step>>()
+    for i in 0..doc.pair_count(definitions) {
+        let key = identifier(text(doc, child(doc, definitions, 2 * i)?)?)?
+        let body = child(doc, definitions, 2 * i + 1)?
+        if doc.pair_count(body) != 1 { fail .Invalid("expected resolve") }
+        let labels = Set.new<str>()
+        let steps = parse_steps(doc, required(doc, body, "resolve")?, mut labels)?
+        commands.insert(move key, move steps)
+    }
+    let entities = Vec.new<Entity>()
+    for i in 0..doc.pair_count(actors) {
+        let id = identifier(text(doc, child(doc, actors, 2 * i)?)?)?
+        let fields = child(doc, actors, 2 * i + 1)?
+        entities.push(parse_entity(doc, id, fields, commands)?)
+    }
+    Game { entities, commands }
+}
