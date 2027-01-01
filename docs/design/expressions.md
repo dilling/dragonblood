@@ -4,6 +4,31 @@
 compute values. Commands and effects, not expressions, perform changes, rolls,
 questions and calls.
 
+## One expression language
+
+**[Agreed](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273811094).**
+Authors learn one syntax and one set of evaluation rules. Discovery, command
+prerequisites, candidate filters, derived fields, trait and feature conditions,
+roll modifiers, costs, state updates and expiry all use that language. A context
+may supply different names or require a particular result type. It cannot change
+operator meanings, conversions, rounding, presence tests or error semantics.
+In particular:
+
+* `has(path)` tests presence. A field containing `0` or `false` is present.
+  Ask `self.uses > 0` to check a balance, not `has(self.uses)`.
+* Division preserves the exact quotient until explicitly rounded. A destination
+  requiring an integer rejects a fractional result rather than rounding for the
+  author. `floor(-1 / 2)` is −1.
+
+**Consistency check.** With the same subject and state, evaluate
+`self.hp < self.max_hp / 2` as a derived boolean, a command prerequisite and
+a feature condition. All three must be true at 2/5 and false at 2/4. Discovery
+and issuance must agree at the same revision. A roll bonus and an integer field
+must both reject `5 / 2` and accept `floor(5 / 2)` as 2. An expiry predicate
+can observe a later state; that changes its inputs, not the language.
+
+## Authoring and bindings
+
 **Proposed notation.** A declaration key, command reference or label is literal.
 `requires`, `when`, input bindings, formulas and right-hand values contain
 expressions. YAML quotes protect syntax; quotes *inside* an expression denote
@@ -40,5 +65,74 @@ randomness, IO or arbitrary function dispatch. Collection scans count against th
 An unknown weapon property is a validation error, not false. A valid expression
 whose runtime divisor becomes zero aborts the root without a partial commit.
 
-**Open.** Concrete numeric representation, full grammar, supported collection
-types and static proof of optional-field safety.
+## Worked example: triage
+
+**Worked example.** In [this original ruleset](../decisions/resolution/triage.yaml)
+a medic can spend one supply to restore 1 HP to someone strictly below half
+their maximum. Zero HP is a valid treatment target here. This is not a ruling
+on death or healing in another game.
+
+```yaml
+requires: >
+  self.supplies > 0
+  and has(patient.hp) and has(patient.max_hp)
+  and patient.hp < patient.max_hp / 2
+```
+
+The field declarations say what a field means **when present**, not that every
+entity has it. `has(patient.hp)` asks about presence, `patient.hp > 0` about
+value. Neither decides what being alive means. A correctly declared field may
+be absent on a particular entity. A misspelling such as `has(patient.hip)` is
+an invalid definition even in a branch that never runs.
+
+| Candidate | HP / maximum | Eligible at setup? | Why |
+|---|---|---|---|
+| Ash | 0 / 5 | Yes | Zero is a present counter. |
+| Birch | 2 / 5 | Yes | 2 is strictly less than 2½. |
+| Cedar | 2 / 4 | No | Exactly half does not qualify. |
+| Dummy | 0 / absent | No | The second guard fails before division. |
+| Crate or medic | absent / absent | No | The first guard fails before reading HP. |
+
+Treat Birch. Record supplies 2 → 1 and HP 2 → 3 under one command.
+Rediscovery now offers only Ash. Treat Ash; supplies reach zero. The grant
+still exists but the actor cannot pay. Undo twice and rediscover both patients.
+Replay the recorded changes, **not** the treatment formula.
+
+### When to reject, exclude or defer
+
+| Situation | Proposed behavior |
+|---|---|
+| Unknown name, wrong operand type, derived cycle, or writing a derived field | Reject the definition or edit before activation. Check both branches of `if` even though only one executes. |
+| Required actor field missing from an initial grant | Reject the binding. Do not invent a zero balance or hide a broken command. |
+| Discovery lacks a caller input | Do not treat it as an absent field on a real entity. Bind each candidate for a finite choice; otherwise report the outstanding constraint. |
+| A bound candidate fails an ordinary predicate | Exclude it. If no candidates remain, retain the grant with a disabled reason. |
+| Evaluated path dereferences an absent field without a guard, divides by zero or overflows | Report a rules error, not a false predicate. During discovery do not present a partial candidate set as complete. During resolution abort the staged root. |
+| Caller supplies an unknown or ineligible reference | Reject before spending or drawing. A reference is a value, never executable expression text. |
+
+Use the same pure predicate with the same field and argument bindings in
+[discovery and issuance](commands.md#discovery-round-trip). Do not spend, draw,
+simulate future choices or run triggers just to populate a menu. An operation
+inside a command reads the current working projection; don't reuse a derived
+value computed before its dependencies changed. A diagnostic should identify
+the definition, operation or expression path, failing binding and reason.
+
+### Where rounding belongs
+
+Keep comparison and assignment distinct. With maximum HP 5, the expression
+`hp < floor(max_hp / 2)` deliberately excludes Birch. Without `floor`, the
+comparison uses the exact ratio. An author may instead write `2 * hp < max_hp`
+for these small inputs, but multiplication can overflow for larger values.
+`floor((9 - 10) / 2)` is −1, not zero. `floor(27 / 2)` is 13. Writing 13½
+to a counter without rounding is invalid. `hp - damage` may be negative even
+when both operands are counters; the rule chooses `max(0, hp - damage)` when
+it wants a floor of zero. A resource spend instead fails on insufficient funds.
+
+The [Rust comparison](../decisions/resolution/evidence.md#expression-compatibility)
+explains why old formulas need semantic review. Retaining fractions is more
+expressive than integer-only division but requires bounded intermediate values
+and deterministic overflow behavior. Requiring separate ratio comparisons was
+rejected in favor of using the ordinary division operator consistently.
+
+**Open.** Concrete numeric representation, intermediate limits, full grammar,
+supported collection types and how much optional-field safety to prove before
+execution. These examples do not require a general theorem prover.

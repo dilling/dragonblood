@@ -70,6 +70,27 @@ an answer changes; do not create a parallel delivery plan here.
 | Summaries, errors, event origins and rule explanations | **Preserve** the ability to explain results separately from replay. Trace retention and audience filtering remain **open**; see [explanation boundaries](../../design/events.md#explaining-an-outcome). |
 | Projected state, revisions and history | **Preserve** replay and freshness checks. **Exclude** silent acceptance of incompatible facts; [recovery](../../design/state-and-history.md) must not invent a state. Storage and encoding remain **open**. |
 
+### Expression compatibility
+
+Static inspection, 2027-01-01. In the old [Rust evaluator](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/expression.rs#L548-L667),
+`and`/`or` and `if` evaluate only needed operands. Preserve that property.
+Two other behaviors are superseded by the [agreed expression
+contract](../../design/expressions.md#one-expression-language):
+
+* `has(x)` tested a resolved number against zero. A port of a test for remaining
+  uses should compare the count with zero, not ask whether the field exists.
+  Otherwise an exhausted actor could look eligible. Conversely a zero-HP
+  patient must still have an HP field.
+* Division used `div_euclid` immediately. For a positive divisor, preserve an
+  intentional old integer quotient with explicit `floor`. Compare `2 < 5 / 2`
+  with `2 < floor(5 / 2)` before translating a threshold. Negative divisors
+  need separate review: Euclidean division is not always floor division.
+
+The [native loader at b6dd34e](https://github.com/dilling/dragonblood/blob/b6dd34e/packages/engine/load.blood#L58-L118)
+accepts a reduced comparison and field minimums, not this expression language.
+The [triage example](triage.yaml) describes design intent, not a working native
+fixture or an expansion of the [discovery trial](https://github.com/dilling/dragonblood/issues/29).
+
 ### Tests that distinguish designs
 
 These are probes, not a proposed release checklist. A negative result identifies

@@ -1,0 +1,31 @@
+# Proposed authoring example. A game can treat zero HP without equating it to death.
+format: 1
+id: triage
+
+fields:
+  hp: counter
+  max_hp: counter
+  supplies: counter
+
+commands:
+  treat:
+    label: Treat patient
+    inputs: {patient: entity}
+    requires: >
+      self.supplies > 0
+      and has(patient.hp) and has(patient.max_hp)
+      and patient.hp < patient.max_hp / 2
+    resolve:
+      - spend: self.supplies
+        amount: 1
+      - set: patient.hp
+        value: patient.hp + 1
+
+example:
+  entities:
+    medic: {supplies: 2, grants: [treat]}
+    ash: {hp: 0, max_hp: 5}
+    birch: {hp: 2, max_hp: 5}
+    cedar: {hp: 2, max_hp: 4}
+    dummy: {hp: 0}
+    crate: {}

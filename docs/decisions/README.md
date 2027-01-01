@@ -5,6 +5,7 @@ sources explain why the design has its shape. They are not a task list.
 
 | User direction | Consequence |
 |---|---|
+| [One expression language, presence and explicit rounding](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273811094) | Avoid relearning formula conventions per subsystem. [Identical inputs produce identical results](../design/expressions.md#one-expression-language); the [old numeric presence test and immediate integer division](resolution/evidence.md#expression-compatibility) do not carry over. |
 | [Preserve capability coverage, not Rust structure](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273653605) | Revisit the [audit](resolution/evidence.md#what-survives-the-restart) when a subsystem changes. A caller must be able to discover and use commands without private ruleset knowledge. |
 | [Generic caller trial approved](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273716622) | Verify the [discovery round trip](../design/commands.md#discovery-round-trip) with the same consumer in two games. This checks source binding and ruleset independence without prescribing a wire format. |
 | [Commands → events and write-ahead history](https://github.com/dilling/dragonblood/issues/1#issuecomment-8266564115) · [undo unit](https://github.com/dilling/dragonblood/issues/1#issuecomment-8269704924) | Reconstruct from resolved facts; group all consequences under the issued command. |

@@ -42,6 +42,10 @@ When `gm` requests a Strength check, `strength_check` calls `ability_check`. The
 
 ## Reading and editing format 1
 
+[One expression language](../../design/expressions.md#one-expression-language)
+applies to every expression position below. Only bindings and expected result
+types vary; `has` always tests presence and rounding is always explicit.
+
 * Each definition has a stable `id`; keyed declarations use lower snake case. Maps name things, lists order operations. Reject duplicate keys, unknown keys, tags that construct objects, anchors, aliases and merge keys. Use the YAML 1.2 JSON-compatible scalar subset plus plain strings. No implicit file loading, interpolation, callbacks or execution of host code.
 * `fields` declares game-specific entity properties. Only present fields exist. `integer` is signed 32-bit, `counter` additionally forbids negatives. Other types here: boolean, entity reference, tags (set of strings), path (nonempty list of destination cells excluding start), cell (pair of integers), dice (`dN` or `MdN`). `position`, `grants`, `features` and `equipped` describe generic bindings. `turn` in these fixtures is an optional game-defined entity reference, not an engine scheduler. `derived` fields are read-only, evaluated against their owner; reject dependency cycles. No default zero for a missing field. Validate required bindings for each granted command/feature; reject incompatible supplied entities before execution. A tank is not a valid strength-check subject.
 * Names in declaration, reference and label positions are literal. Conditions, right-hand `value`, `values`, `with`, `bonuses`, `amount`, `copies`, `keep`, `repeat`, `up_to`, and derived formulas are expressions. `roll` accepts a dice literal, a dice-valued expression or a named roll. YAML quotation protects punctuation; it doesn't change expression meaning. Use single quotes **inside** an expression for a string literal. No `{{…}}`, `attr:` paths, or nested arithmetic objects.
