@@ -19,6 +19,53 @@ Old checkout: [`dilling/chatdnd` at 463445c](https://github.com/dilling/chatdnd/
 | `packages/chatdnd_battlemap/src/lib.rs:672,781`, `apps/chatdnd_web/src/lib.rs:761`, `command_runtime.rs:2253,5116`: animation emits commands for individual crossings; event has more data than the rule context. | One issued command, route resolved by engine with origin/destination exposed per crossing. No client timing dependency. Less undo granularity by design. |
 | `game_engine.rs:320–342` applies success events before pushing an in-memory command record; `projection.rs` can replay facts. | Keep projection; require durable append before publication. Distinguish failed attempts and prompts from committed gameplay. |
 
+## Capability audit
+
+2027-01-01 · Static comparison of [ChatDND engine at 463445c](https://github.com/dilling/chatdnd/tree/463445c/packages/chatdnd_engine/src)
+with [Dragonblood engine at b6dd34e](https://github.com/dilling/dragonblood/tree/b6dd34e/packages/engine)
+and the [living design](../../design/README.md). The [accepted native evidence](https://github.com/dilling/dragonblood/issues/10#issuecomment-8273474021)
+applies to the reduced encounter, not every example. Neither suite was rerun for
+this comparison. The two agent consumers below illustrate why engine results
+matter; this is not a parity audit of the old web app, server or agent stack.
+
+### Where the design needs more precision
+
+| Old source and observed behavior | What a superficially equivalent implementation could miss |
+|---|---|
+| [Catalog](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/command_runtime.rs#L983-L1045) returned argument specs. The [agent adapter](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_agent/src/command_schema.rs#L37-L127) separately extracted character, inventory, equipped item and slot IDs. | **Input discovery.** `item` alone doesn't tell a caller how to select an owned copy. The old ID lists weren't proofs of legal targets either. Distinguish known references, filtered candidates and final validation. [Proposed contract](../../design/commands.md#can-a-caller-use-what-it-discovers). |
+| [Traces](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/trace.rs#L8-L100) linked parent calls, triggering events, costs, rule results and die contributions. A [summary consumer](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_agent/src/summarize_llm.rs#L138-L161) used authored summaries or root arguments. | **Explanation.** Replay can produce correct HP yet fail to explain which invocation, source and modifier caused a change. The design distinguishes facts from traces but does not yet define what an ordinary player versus a GM can inspect. A full trace is not a safe default player response. |
+| [Inventory operations](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/character.rs#L782-L862) handled quantity and slot capacity. [Shield, potion and sword](https://github.com/dilling/chatdnd/blob/463445c/items.yml#L1-L79) respectively changed a stat, consumed an item and granted a move. | **Independent lifetimes.** Equipping is not synonymous with adding an attack. A passive bonus needs source-specific removal. A consumable may grant use **without** equipment. Quantity, last-copy removal and limited slots are not specified by the current single-hand example. |
+| [Parent and child labels](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/command_runtime.rs#L6954-L7068) have explicit propagation tests. [Rules](https://github.com/dilling/chatdnd/blob/463445c/rules.yaml) include global assertions and roll-dependent labels. | **Context and policy.** The design passes explicit arguments and item tags, not an inherited bag of labels. Can a rule apply to every direct attack but not a delegated reaction? Can a tag reach the intended roll without leaking into a later unrelated call? No general scope for game-wide assertions has been settled. |
+| [Combat start](https://github.com/dilling/chatdnd/blob/463445c/commands.yml#L1-L37) collected participant rolls and sorted with tie-breakers. [Projection](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/projection.rs#L101-L111) tracked the turn; [resources](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/character.rs#L897-L948) supported bounds and resets. | **Time and membership.** Calling `begin_turn` manually doesn't define who acts next. Insertion, removal of the current actor, tied order, round wrap and exactly-once expiry need worked examples. Preserve the questions, not the old game's fixed combat model. |
+| [Domain](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/domain.rs#L7-L68) represented scenes, signed positions, sides and statuses. [Health projection](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/projection.rs#L70-L99) could change status on healing. | **Location and lifecycle.** Two occupants at the same coordinates on different maps must not interact by accident. Death, unconsciousness and recovery aren't interchangeable with `hp == 0`. If supported, make consequences explicit in game rules and recorded facts, not implicit in a field named `health`. Multiple scenes remain an open product choice. |
+
+### Already designed does not mean implemented
+
+| Boundary | Observed Blood behavior at the audited revision | Design direction or deliberate change |
+|---|---|---|
+| [Definitions](https://github.com/dilling/dragonblood/blob/b6dd34e/packages/engine/load.blood#L42-L128) | Specific die and bonus forms, a `roll.total >= target.field` comparison and field minimums. | [Expressions](../../design/expressions.md) replace the old mix of templates, [numeric objects](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/command_runtime.rs#L97-L161) and expression strings. Signed values, derived dependencies and general predicates are not demonstrated by the loader. |
+| [Invocation](https://github.com/dilling/dragonblood/blob/b6dd34e/packages/engine/game.blood#L132-L185) | Target-based calls reuse actor and target. Direct names are checked against fixed grants. Route issuance is separate. | [Source-bound grants and named inputs](../../design/commands.md) are proposed. Preserve [revision checks](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/game_engine.rs#L250-L275) without requiring callers to encode all values as strings or duplicate the rules. |
+| [Movement](https://github.com/dilling/dragonblood/blob/b6dd34e/packages/engine/grid.blood#L50-L112) | A transferable exit feature and synchronous callback. Multiple eligible offers are explicitly rejected. | [Reactions](../../design/triggers-and-reactions.md) extend beyond crossing. A real pause must allow an answer to change subsequent work. Old [interruptible execution](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/game_engine.rs#L442-L605) had responder checks but computed resolution before presenting roll requests. Do not confuse delayed reveal with branching execution. |
+| [History](https://github.com/dilling/dragonblood/blob/b6dd34e/packages/engine/history.blood#L1-L144) | Ordered per-root batches, fresh projection and in-memory undo/redo. Only field changes and crossings mutate the projection. Calls, choices and rolls remain observations. | Retain this proof as new state kinds arrive. [Recovery](../../design/state-and-history.md) across process loss, pending input and [definition edits](../../design/definition-editing.md) is broader. Old [event replay](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/projection.rs#L8-L31) alone doesn't establish those properties either. |
+
+### Tests that distinguish designs
+
+These are probes, not a proposed release checklist. A negative result identifies
+an assumption to examine; it does not automatically justify porting an old feature.
+
+* **Shield and potion:** remove one of two independent +2 sources. Only its bonus
+  disappears. Drink the last carried potion. Its use disappears, but the shared
+  item definition remains. Undo restores the same source and balance exactly once.
+* **Two identical strikes:** make two calls with the same actor and target, but
+  different bonuses. Can an explanation attribute each result to its own source
+  without rerunning the rules or exposing another actor's private choices?
+* **Interrupt before a draw:** decline an offered strike. No attack die should
+  have been consumed or exposed. Accept on a fresh run, pause before a later
+  choice, and verify that recovery repeats neither payment nor earlier draws.
+* **Different game:** use the [station](percentile.yaml) technician's `tank`
+  argument rather than `target`. A consumer that only knows how to construct a
+  weapon attack cannot pass by renaming a button.
+
 ## User-provided iCloud Obsidian vault `ChatDND`
 
 Paths relative to `iCloud Drive/Obsidian/ChatDND`. Consulted 2026-12-31; original note dates not established. Checkboxes and exploratory ideas are historical, not a backlog.

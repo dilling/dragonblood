@@ -20,6 +20,11 @@ an inventory of working code nor a request to implement every example. Start wit
 
 ## Reading decisions
 
+The [Rust capability audit](../decisions/resolution/evidence.md#capability-audit)
+distinguishes working native behavior, design coverage and unresolved gaps.
+See [discovery from a caller's perspective](commands.md#can-a-caller-use-what-it-discovers)
+for a concrete example of a gap a successful combat test can miss.
+
 **Agreed** identifies user decisions or directions, with links to their sources.
 **Proposed** identifies a concrete way to realize them, including all example syntax,
 wire shapes and verification vectors unless explicitly agreed. **Open** marks an

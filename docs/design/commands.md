@@ -45,3 +45,55 @@ even when discovery could not predict a dynamic prerequisite. See [resolution](r
 
 **Open.** Presentation of several grants with indistinguishable labels and different
 sources. Source identity cannot be discarded to resolve that ambiguity.
+
+## Can a caller use what it discovers?
+
+**Proposal, not an API commitment.** A catalog should let a generic caller
+construct a request without reading the YAML, inspecting private entity state
+or maintaining a parallel table of command names and argument conventions.
+The [Rust comparison](../decisions/resolution/evidence.md#capability-audit)
+shows why a command name and type alone are insufficient.
+
+For each unbound input distinguish its **type**, a way to **find values**, and
+whether those values are **currently legal**. A visible entity is not necessarily
+a legal target. A finite equipment choice can supply exact candidate references;
+a route may require a board query and validation instead of an enumeration.
+An unresolved constraint is not an empty choice list. Never expose a hidden
+entity simply to explain why it is ineligible. Visibility policy remains open.
+
+Illustrative **discovery output**, not authored YAML or persisted state:
+
+```yaml
+actor: branna
+revision: 41
+grants:
+  - id: g17
+    command: equip
+    source: character
+    inputs:
+      item:
+        type: item
+        candidates:
+          - {id: i7, label: Greatsword}
+          - {id: i9, label: Flail}
+```
+
+Here the hand is empty and the example's Equip command fixes the slot. Selecting
+Flail submits `item: i9` under grant `g17` at revision 41. After equipping,
+rediscover the flail attack: its source is `i9`, but `weapon` is **not** a caller
+input. A ruleset may request a target up front or make target selection a later
+prompt. Discovery must describe the actual declaration, not invent `target` for
+every attack.
+
+**Verification.** Give a test consumer only the public interface, an actor and
+the desired choices. Keep fixture-specific assertions separate from request
+construction. Rename the supplied item IDs and change declaration order; the
+consumer still selects the owned copy. Submit a different actor's copy or
+override the bound weapon: reject without facts or cost. Stow and re-equip the
+same copy, then retry the old request with a different request ID: its revision
+is stale even though the hand looks identical. After undo, compare capabilities
+and bound identities, not freshness tokens. See [history](state-and-history.md).
+
+**Open.** Inline choices versus a separate query, dependent inputs, permission
+filtering and how to distinguish two copies with the same visible label. The
+host may render a menu or agent tool but must not become the rules interpreter.
