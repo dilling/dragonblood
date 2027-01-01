@@ -1,6 +1,7 @@
 ---
 description: Diagnose and improve the agent harness with the pinned Steward
 agent: steward
+subagent: false
 ---
 
 Read docs/harness.md and the relevant harness issue. Examine the run or

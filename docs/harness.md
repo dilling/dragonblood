@@ -11,7 +11,7 @@
 | Builder | `/implement` or `/swarm` | GPT-6.2 Sol, high | Implementation planning, worker coordination, integration |
 | Worker | Builder's `worker` subagent | DeepSeek V4.1 Flash, high | One bounded implementation or test task |
 | Evaluator | `/evaluate` | GPT-6.2 Sol, high | Independent verification of the integrated revision |
-| Steward | `/steward` | GPT-6.2 Sol, high | Evidence-led improvement of the harness itself |
+| Steward | `/steward` or Designer consultation | GPT-6.2 Sol, high | Evidence-led improvement of the harness itself |
 
 Exact model references live in `opencode.json`. No automatic fallback or cost-based
 downgrade is authorized. Model unavailability is a blocker to report.
@@ -70,13 +70,14 @@ PM (primary)
 
 Designer (primary)
   → pm (child, coordination only; no further delegation)
+  → steward (child, read-only harness review; no further delegation)
 
 Steward (primary)
   → no children
 ```
 
 The PM may launch only the builder, designer, and evaluator. The builder may
-launch only workers; the designer may launch researchers or the PM. Workers,
+launch only workers; the designer may launch researchers, PM or Steward. Workers,
 researchers, the evaluator, and the steward have subagent permission denied.
 
 When the user wants to move from design to project management, the primary
@@ -85,6 +86,13 @@ artifacts, decisions, proposals, open questions and requested outcome explicitly
 the child starts with fresh context. The designer relays the PM's response;
 this does not switch the primary agent. `/pm` remains the direct entry point
 for ongoing PM-led execution.
+
+For a [user-requested harness review](https://github.com/dilling/dragonblood/issues/14#issuecomment-8274205561),
+the primary Designer can call `steward` without a model override. Supply
+the issue, run evidence and a bounded question. Relay the read-only proposal
+and verification plan. No product work, onward delegation or edits by the
+child. A Designer under a PM returns concerns to the parent. Use `/steward`
+directly for approved harness edits.
 
 Do not bounce a handoff back to the caller. A designer working under a PM
 returns to that PM. A PM working under a designer does not launch children.
