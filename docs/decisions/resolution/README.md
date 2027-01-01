@@ -1,8 +1,8 @@
 # What should a rules author have to write?
 
-**Draft 4 · 2026-12-31 · [Discovery #1](https://github.com/dilling/dragonblood/issues/1) · not approved for implementation.**
+**Draft 5 · 2026-12-31 · [Discovery #1](https://github.com/dilling/dragonblood/issues/1) · not approved for implementation.**
 
-Start with [the gatehouse encounter](encounter.yaml). Read the actors first, then follow `iron_blade → greatsword → attack → strike → damage`. The GM can issue that same `damage` directly. Branna cannot. These are proposed semantics and test cases, not running games or complete published rules.
+Start with [the gatehouse encounter](encounter.yaml). Follow `iron_blade → greatsword → attack → strike → weapon_hit → damage`. The GM can issue that same `damage` directly. Branna cannot. Compare [the Pathfinder fighter](pathfinder.yaml) and [the level-five audit, sources and test cases](level-five.md). These are proposed semantics, not running games or complete published rules.
 
 | Open | Change to try | Expected difference |
 |---|---|---|
@@ -22,10 +22,10 @@ The user wants a Blood engine targeting browser Wasm, a square grid, editable co
 
 | Selected actor | Direct commands and caller-supplied inputs at setup |
 |---|---|
-| `gm` | `begin_turn(actor)`, `strength_check(subject, dc)`, `damage(target, amount)` |
+| `gm` | `begin_turn(actor)`, `strength_check(subject, dc)`, `damage(target, amount)`, `rest(subject, long_rest)` |
 | `guard` | `attack()` from `watch_blade`, disabled because it isn't the guard's turn |
 | `scout` | `test_balance()`, disabled for the same reason |
-| `branna` | `move(route)`, `attack()` from `iron_blade`; target selection happens during resolution |
+| `branna` | `move(route)`, `attack()` from `iron_blade`, `action_surge()`, `use_second_wind()`; target selection happens during resolution |
 
 Never combine catalogs. Even a GM playing the guard cannot issue `damage` as the guard. Branna cannot override the bound weapon, submit `count: 99`, or invoke `strike` by guessing its name. The plate has a feature but no direct grants. Neither `ability_check` nor `strike` appears in any starting catalog. Adding `ability_check` to `gm.grants` would expose its three inputs without touching its definition.
 
@@ -35,9 +35,17 @@ When `gm` requests a Strength check, `strength_check` calls `ability_check`. The
 
 * Each definition has a stable `id`; keyed declarations use lower snake case. Maps name things, lists order operations. Reject duplicate keys, unknown keys, tags that construct objects, anchors, aliases and merge keys. Use the YAML 1.2 JSON-compatible scalar subset plus plain strings. No implicit file loading, interpolation, callbacks or execution of host code.
 * `fields` declares game-specific entity properties. Only present fields exist. `integer` is signed 32-bit, `counter` additionally forbids negatives. Other types here: boolean, entity reference, tags (set of strings), path (nonempty list of destination cells excluding start), cell (pair of integers), dice (`dN` or `MdN`). `position`, `grants`, `features` and `equipped` describe generic bindings. `turn` in these fixtures is an optional game-defined entity reference, not an engine scheduler. `derived` fields are read-only, evaluated against their owner; reject dependency cycles. No default zero for a missing field. Validate required bindings for each granted command/feature; reject incompatible supplied entities before execution. A tank is not a valid strength-check subject.
-* Names in declaration, reference and label positions are literal. Conditions, right-hand `value`, `values`, `with`, `bonuses`, `amount`, `copies`, `keep`, `repeat`, `walk`, and derived formulas are expressions. `roll` accepts a dice literal or a dice-valued reference. YAML quotation protects punctuation; it doesn't change expression meaning. Use single quotes **inside** an expression for a string literal. No `{{…}}`, `attr:` paths, or nested arithmetic objects.
-* Expressions read typed bindings by name and dotted field, with parentheses, arithmetic, comparisons, `in`, short-circuit `not/and/or`, lazy `if`, `floor`, `max`, `length`, `adjacent`, `distance`. Usual arithmetic before comparisons before boolean operators; division is exact until rounded, no implicit narrowing. Reject unknown names, shadowing in one scope, invalid types, overflow and division by zero. No random draws, assignments, user functions, arbitrary iteration or network access in expressions.
+* Names in declaration, reference and label positions are literal. Conditions, right-hand `value`, `values`, `with`, `bonuses`, `amount`, `copies`, `keep`, `repeat`, `up_to`, and derived formulas are expressions. `roll` accepts a dice literal, a dice-valued field or a named roll. YAML quotation protects punctuation; it doesn't change expression meaning. Use single quotes **inside** an expression for a string literal. No `{{…}}`, `attr:` paths, or nested arithmetic objects.
+* Expressions read typed bindings by name and dotted field, with parentheses, arithmetic, comparisons, `in`, short-circuit `not/and/or`, lazy `if`, `floor`, `min`, `max`, `length`, `has`, `adjacent`, `distance`. Usual arithmetic before comparisons before boolean operators; division is exact until rounded, no implicit narrowing. Reject unknown names, shadowing in one scope, invalid types, overflow and division by zero. No random draws, assignments, user functions, arbitrary iteration or network access in expressions.
 * `example` seeds one game; it is not reapplied on edits. Persist the entire authored definition and its immutable identity, format semantics, starting state and later revisions. Edits use the same validation for people and agents. Example patch paths are JSON Pointers into the **specified revision**, with zero-based list indexes. `replace` requires an existing target; `add` requires an absent key. Permit complete document replacement too. Preserve unrelated text/comments for targeted edits; do not make a formatter rewrite a whole game for a one-line change.
+
+### Reusable rolls
+
+`rolls` defines plans, not commands. Bind `with` against typed `inputs` in a fresh scope. `dice` is a literal or dice field. Evaluate copies, selection and named bonuses before the first draw. Caller bonuses extend the plan; reject duplicate source names, mismatched inputs or ambiguous names. A plan cannot spend, prompt, call commands or draw other rolls. Literal `roll: d10` remains valid. Game-specific rules interpret results; there is no engine critical-hit flag.
+
+`choose` from a list of bound roll results offers complete alternatives by stable draw ID, even on a tie. Persist both sets and the chosen ID. A resumed choice must not redraw; an invalid ID leaves it pending. `copies` groups dice within **one** roll; it never creates alternatives. See the [roll comparison](level-five.md#why-bring-back-named-rolls).
+
+`walk: prompt` requests an optional route from the current actor instead of reading a path argument. `up_to` bounds crossings, not feet. Decline means zero movement. Reject invalid answers without charging or advancing. All normal crossing rules still fire. `attach` creates an independent effect instance with a stable ID, feature, owner and source; replay restores that exact instance. Item `.definition` reads the shared definition ID, not the instance ID.
 
 ## Boundary to the host
 
@@ -101,7 +109,7 @@ Edit activation records the complete resulting definition and concrete migration
 | GM check, Branna, DC 15, d20 = 8 | Total 12. An answer as `gm` fails without consuming Branna's prompt. Decline → 12, three uses. Accept +2 → 14, three uses. Accept +3 → 15, two uses. A natural 11 needs no prompt. Reload mid-prompt must not redraw. |
 | Shared Branna: two answers with distinct request IDs to the same Tactical Mind prompt | Exactly one decision, at most one extra die and one expenditure. The other answer is stale. Test with actor IDs alone. |
 | Host integration: two GMs, then revoke one while a prompt is pending | Either can initially act as `gm` or `branna`; host blocks the revoked person's next request. The other may answer as `branna` without reissuing the check. No rules edit or replay needed. |
-| Attack guard then scout; faces 19 and 6; damage dice 1,2,3,4 then 3,3 | One action spent. Guard loses 14 (four dice +4), scout loses 10 (13 hits). Undo restores both and the action. Without Champion the 19 hits but only two damage dice roll. Direct `strike` rejected. |
+| Attack guard then scout; decline optional features; faces 19 and 6; damage dice 1,2,3,4 then 3,3 | One action spent. Guard loses 14 (four dice +4), scout loses 10 (13 hits). Undo restores both and the action. Without Champion the 19 hits but only two damage dice roll. Direct `strike` rejected. |
 | GM begins scout turn, scout tests balance, GM begins Branna turn | Advantage and disadvantage cancel to one die, +1. Only `venom_1` expires; on scout's next turn take higher of two +1. Undoing the triggering turn command restores the instance. |
 | PF runner or Branna `[1,0] → [1,1] → [2,1] → [3,1]` | PF Stride offers on first exit only, costs one action. Step accepts only the first crossing as its own route, no offer. D&D offers on second exit only. Accept with guard face 15 (+4) and damage dice 3,4 (+2): Branna loses 9 HP, guard spends a reaction but no action. Plate stops the third crossing; movement left 20. Undo Move restores HP, 30 movement, starting position, reaction and mobility together. |
 | Jo switches from GM to guard and reuses the GM damage grant | Rejected, no facts. A successful guard strike may still call the identical damage definition. A stale grant after unequipping also fails. |
@@ -112,8 +120,8 @@ Verification target: same fixtures, injected draws and choices yield the same or
 
 ## Limits and questions for review
 
-* Pathfinder stops at electing a reaction. D&D resolves the strike. Both assume visible enemies, ordinary voluntary land movement, clear terrain and one-cell reach. PF Step also excludes difficult terrain; neither fixture covers forced movement, non-displacing move actions, terrain prices or diagonal distance rules. [PF Step](https://2e.aonprd.com/Actions.aspx?ID=2304), [Stride](https://2e.aonprd.com/Actions.aspx?ID=2305), [timing](https://2e.aonprd.com/Rules.aspx?ID=2355), [Reactive Strike](https://2e.aonprd.com/Actions.aspx?ID=2256), [D&D Opportunity Attacks](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game#OpportunityAttacks). PF's square-exit trigger is modeled at the before boundary here, not a claim of identical timing text.
-* Branna is a historical design fixture, not a certified sheet. No build progression, mastery, Savage Attacker, complete proficiency rules or movement interleaved between strikes yet. Are two target prompts within one command enough, or must the player issue unrelated commands between strikes? That changes undo ownership.
+* Both examples resolve a movement-triggered strike. Both assume visible enemies, ordinary voluntary land movement, clear terrain and one-cell reach. PF Step also excludes difficult terrain; neither fixture covers forced movement, non-displacing move actions, terrain prices or diagonal distance rules. [PF Step](https://2e.aonprd.com/Actions.aspx?ID=2304), [Stride](https://2e.aonprd.com/Actions.aspx?ID=2305), [timing](https://2e.aonprd.com/Rules.aspx?ID=2355), [Reactive Strike](https://2e.aonprd.com/Actions.aspx?ID=2256), [D&D Opportunity Attacks](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game#OpportunityAttacks). PF's square-exit trigger is modeled at the before boundary here, not a claim of identical timing text.
+* The fighter fixtures use chosen level-five values, not progression rules. Ordinary movement and switching weapons between attacks remain unresolved. See the [coverage audit](level-five.md).
 * How should several actors order simultaneous reactions? Draft assumes compatible instances follow the active definition. Inline definitions and editing an individual instance into a distinct definition still need authoring examples.
 * Triggers now depend on command and event names. Renaming or inlining `ability_check` must flag affected features at validation. Which proposed event fields, if any, should rules be able to adjust or prevent before application?
 

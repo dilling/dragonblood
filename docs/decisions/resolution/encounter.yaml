@@ -6,23 +6,37 @@ example:
   turn: branna
   entities:
     gm:
-      grants: [begin_turn, strength_check, damage]
+      grants: [begin_turn, strength_check, damage, rest]
 
     branna:
       position: [1, 0]
       hp: 49
-      ac: 19
+      max_hp: 49
+      ac: 17
       strength: 18
       proficiency: 3
       second_wind: 3
+      surge: 1
+      bonus_action: 1
+      savage_uses: 1
       action: 1
+      speed: 30
       movement: 30
       immobilized: false
-      grants: [move]
+      grants: [move, action_surge, use_second_wind]
       inventory:
         iron_blade: greatsword
       equipped: {main_hand: iron_blade}
-      features: [extra_attack, martial_training, improved_critical, tactical_mind]
+      features:
+        - extra_attack
+        - martial_training
+        - improved_critical
+        - tactical_mind
+        - tactical_shift
+        - remarkable_movement
+        - greatsword_graze
+        - savage_attacker
+        - refresh_savage_attacker
 
     guard:
       position: [0, 0]
@@ -55,6 +69,7 @@ items:
   greatsword:
     name: Greatsword
     tags: [weapon, martial]
+    mastery: graze
     damage: 2d6
     equipped:
       grants:
@@ -63,11 +78,16 @@ items:
 
 fields:
   hp: counter
+  max_hp: counter
   ac: integer
   strength: integer
   dexterity: integer
   proficiency: integer
   second_wind: counter
+  surge: counter
+  bonus_action: counter
+  savage_uses: counter
+  speed: integer
   action: counter
   movement: counter
   immobilized: boolean
@@ -77,6 +97,17 @@ fields:
 derived:
   strength_mod: floor((self.strength - 10) / 2)
   dexterity_mod: floor((self.dexterity - 10) / 2)
+
+rolls:
+  d20_test:
+    inputs: {advantage: boolean, disadvantage: boolean}
+    dice: d20
+    copies: "if(advantage == disadvantage, 1, 2)"
+    keep: "if(disadvantage, 'lowest', 'highest')"
+  weapon_dice:
+    inputs: {weapon: item, critical: boolean}
+    dice: weapon.damage
+    copies: "if(critical, 2, 1)"
 
 commands:
   begin_turn:
@@ -93,11 +124,45 @@ commands:
       - if: has(actor.movement)
         then:
           - set: actor.movement
-            value: 30
+            value: actor.speed
+      - if: has(actor.bonus_action)
+        then:
+          - set: actor.bonus_action
+            value: 1
       - if: has(actor.reactions)
         then:
           - set: actor.reactions
             value: 1
+
+  # Only the two Fighter resources in this fixture, not a complete rest.
+  rest:
+    inputs: {subject: entity, long_rest: boolean}
+    resolve:
+      - set: subject.surge
+        value: 1
+      - set: subject.second_wind
+        value: "if(long_rest, 3, min(3, subject.second_wind + 1))"
+
+  action_surge:
+    requires: self == turn and self.surge > 0
+    resolve:
+      - spend: self.surge
+        amount: 1
+      - set: self.action
+        value: self.action + 1
+
+  use_second_wind:
+    requires: self == turn and self.bonus_action > 0 and self.second_wind > 0 and self.hp > 0
+    resolve:
+      - spend: self.bonus_action
+        amount: 1
+      - spend: self.second_wind
+        amount: 1
+      - roll: d10
+        bonuses: {fighter_level: 5}
+        as: healing
+      - set: self.hp
+        value: min(self.max_hp, self.hp + healing.total)
 
   strength_check:
     label: Strength check
@@ -114,8 +179,10 @@ commands:
 
   ability_check:
     inputs: {subject: entity, dc: integer, bonus: integer}
+    defaults: {advantage: false, disadvantage: false}
     resolve:
-      - roll: d20
+      - roll: d20_test
+        with: {advantage: advantage, disadvantage: disadvantage}
         as: initial
         bonuses: {ability: bonus}
     result: {total: initial.total}
@@ -146,24 +213,45 @@ commands:
     requires: >
       self.hp > 0 and target.hp > 0 and self != target
       and adjacent(self, target) and weapon == self.equipped.main_hand
-    defaults: {bonus: 0, critical_at: 20}
+    defaults: {bonus: 0, critical_at: 20, advantage: false, disadvantage: false}
     resolve:
-      - roll: d20
+      - roll: d20_test
+        with: {advantage: advantage, disadvantage: disadvantage}
         as: hit
         bonuses: {strength: self.strength_mod, training: bonus}
       - let: critical
         value: hit.face >= critical_at
       - if: critical or (hit.face != 1 and hit.total >= target.ac)
         then:
-          - roll: weapon.damage
-            copies: "if(critical, 2, 1)"
-            bonuses: {strength: self.strength_mod}
-            as: rolled
-          - call: damage
-            with: {target: target, amount: rolled.total}
+          - if: critical
+            then:
+              - record: critical_hit
+                values: {weapon: weapon, target: target}
+          - call: weapon_hit
+            with: {weapon: weapon, target: target, critical: critical}
         else:
           - record: missed
-            values: {target: target}
+            values: {target: target, weapon: weapon}
+
+  weapon_hit:
+    inputs: {weapon: item, target: entity, critical: boolean}
+    defaults: {roll_twice: false}
+    resolve:
+      - roll: weapon_dice
+        with: {weapon: weapon, critical: critical}
+        as: first
+      - if: roll_twice
+        then:
+          - roll: weapon_dice
+            with: {weapon: weapon, critical: critical}
+            as: second
+          - choose: selected
+            from: [first, second]
+          - call: damage
+            with: {target: target, amount: selected.total + self.strength_mod}
+        else:
+          - call: damage
+            with: {target: target, amount: first.total + self.strength_mod}
 
   damage:
     label: Apply damage
@@ -190,13 +278,55 @@ commands:
     requires: self == turn
     defaults: {advantage: false, disadvantage: false}
     resolve:
-      - roll: d20
+      - roll: d20_test
+        with: {advantage: advantage, disadvantage: disadvantage}
         as: balance
-        copies: "if(advantage == disadvantage, 1, 2)"
-        keep: "if(disadvantage, 'lowest', 'highest')"
         bonuses: {dexterity: self.dexterity_mod}
 
 features:
+  refresh_savage_attacker:
+    after: begin_turn
+    resolve:
+      - set: self.savage_uses
+        value: 1
+
+  savage_attacker:
+    before: weapon_hit
+    when: self == command.actor and self.savage_uses > 0
+    optional: Roll two sets of weapon dice and choose one?
+    resolve:
+      - spend: self.savage_uses
+        amount: 1
+      - enable: args.roll_twice
+
+  greatsword_graze:
+    after: missed
+    when: >
+      self == command.actor and event.weapon.definition == 'greatsword'
+      and event.weapon.mastery == 'graze'
+    optional: Deal Graze damage?
+    resolve:
+      - call: damage
+        with: {target: event.target, amount: self.strength_mod}
+
+  tactical_shift:
+    after: use_second_wind
+    when: self == command.actor and not self.immobilized
+    resolve:
+      - walk: prompt
+        up_to: floor(self.speed / 10)
+        tags: [protected]
+        while: self.hp > 0 and not self.immobilized
+
+  remarkable_movement:
+    after: critical_hit
+    when: self == command.actor and not self.immobilized
+    resolve:
+      - walk: prompt
+        up_to: floor(self.speed / 10)
+        tags: [protected]
+        while: self.hp > 0 and not self.immobilized
+
   tactical_mind:
     after: ability_check
     when: self == args.subject and result.total < args.dc and self.second_wind > 0
