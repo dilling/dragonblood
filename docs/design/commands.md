@@ -230,7 +230,8 @@ Help an agent express the player's actual intent. Do not offer every entity
 for every argument. Do not silently replace a requested target with one that
 happens to be in range, either.
 
-**Proposal.** Separate *what can be named here* from *what can succeed now*.
+**[Agreed direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274558566).**
+Separate *what can be named here* from *what can succeed now*.
 The author chooses which conditions define the argument and which block execution.
 This is not a static versus dynamic distinction: ownership can change too.
 Use the same expressions in both places. Illustrative command excerpt for a
@@ -315,7 +316,7 @@ but not the grant-bound `amount`. Never infer a patient from HP alone.
 **Open:** exact spelling, how to present multiple reasons, and how to narrow
 dependent arguments. If `target` depends on a selected `weapon`, independent
 enums can admit impossible pairs. Prefer staged choices or valid combinations,
-not a claim that the Cartesian product is ready. This is a product proposal,
+not a claim that the Cartesian product is ready. This is product design,
 not an additional requirement for the reduced native demonstration.
 
 ## Discovery round trip

@@ -7,7 +7,8 @@ a plate may have a position and feature but no HP, controller or direct commands
 
 ## Field types and command inputs
 
-**Proposal.** Declare each stored field once in the game definition. Validate
+**[Agreed direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274558566).**
+Declare each stored field once in the game definition. Validate
 the values an entity supplies and the capabilities it selects. Do not require
 a template per kind of entity or infer the schema from the first character.
 
