@@ -1,5 +1,53 @@
 namespace ruleset
 
+priv fn read_gatehouse() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    // The native runner uses the caller's working directory.
+    let from_workspace = "packages/ruleset/gatehouse.yaml"
+    if std.sys.Fs.exists(from_workspace)? { return std.sys.Fs.read_text(from_workspace)? }
+    std.sys.Fs.read_text("gatehouse.yaml")?
+}
+
 test "ruleset can call the public engine API" {
     assert engine.name() == "Dragonblood"
+}
+
+test "Gatehouse attack resolves from YAML, including a fresh edit" {
+    provide { std.sys.Host } {
+        let source = read_gatehouse()?
+        let game = engine.load(source)?
+        assert game.field("branna", "attacks")? == 2
+        assert game.field("guard", "hp")? == 30
+
+        let hit = game.issue("branna", "attack", "guard", [8, 5])?
+        assert hit.rolls.len() == 2
+        assert hit.rolls[0] == engine.Roll { label: "hit", sides: 20, face: 8, bonus: 7, total: 15 }
+        assert hit.rolls[1] == engine.Roll { label: "damage", sides: 8, face: 5, bonus: 4, total: 9 }
+        assert hit.changes.len() == 2
+        assert hit.changes[0] == engine.Change { entity: "branna", field: "attacks", before: 2, after: 1 }
+        assert hit.changes[1] == engine.Change { entity: "guard", field: "hp", before: 30, after: 21 }
+        assert game.field("guard", "hp")? == 21
+        assert game.field("branna", "hp")? == 49
+        assert game.field("branna", "attacks")? == 1
+
+        // Reload text in the same native test, not an edit to a running game.
+        let changed = engine.load(source.replace("bonus: 7", "bonus: 6"))?
+        let miss = changed.issue("branna", "attack", "guard", [8, 5])?
+        assert miss.rolls.len() == 1
+        assert miss.rolls[0] == engine.Roll { label: "hit", sides: 20, face: 8, bonus: 6, total: 14 }
+        assert miss.changes.len() == 1
+        assert miss.changes[0] == hit.changes[0]
+        assert changed.field("guard", "hp")? == 30
+        assert changed.field("branna", "attacks")? == 1
+    }
+}
+
+test "Gatehouse attack with an invalid damage draw does not spend or change HP" {
+    provide { std.sys.Host } {
+        let source = read_gatehouse()?
+        let game = engine.load(source)?
+        let result = try game.issue("branna", "attack", "guard", [8, 9])
+        assert result is .Err(.InvalidDraw)
+        assert game.field("branna", "attacks")? == 2
+        assert game.field("guard", "hp")? == 30
+    }
 }

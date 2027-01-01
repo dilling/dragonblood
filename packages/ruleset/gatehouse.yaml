@@ -1,0 +1,25 @@
+# Reduced Gatehouse: one issued attack uses one of Branna's two attacks.
+entities:
+  branna:
+    grants: [attack]
+    attacks: 2
+    hp: 49
+  guard:
+    hp: 30
+    ac: 15
+
+commands:
+  attack:
+    resolve:
+      - spend: self.attacks
+        amount: 1
+      - roll: d20
+        as: hit
+        bonus: 7
+      - if: hit.total >= target.ac
+        then:
+          - roll: d8
+            as: damage
+            bonus: 4
+          - reduce: target.hp
+            amount: damage.total

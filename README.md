@@ -27,16 +27,18 @@ run the consumer test from the [ruleset package](packages/ruleset):
 blood pkg graph
 blood check
 out=$(mktemp -d)
-blood build engine.name --emit dylib -o "$out/engine.dylib"
+blood build engine.load --emit dylib -o "$out/engine.dylib"
 file "$out/engine.dylib"
 (cd packages/ruleset && BLOOD_NO_VERDICT_CACHE=1 blood test --engine native .)
 ```
 
-The graph should show only `ruleset` → `engine` as a test dependency.
+The graph should show `ruleset` → `engine` as a test dependency and `engine`
+→ `yaml` as a library dependency, with no engine dependency on `ruleset`.
 The `dylib` build checks native code generation (expect a Mach-O arm64 library);
 it is not a C API or an input to the test. Blood compiles the test against the
-[engine package](packages/engine) directly. Expect `executed=1 passed=1 failed=0`
-for the call to `engine.name()`.
+[engine package](packages/engine) directly. Expect `executed=3 passed=3 failed=0`
+for the package boundary smoke test and the Gatehouse tests. See the
+[reduced Gatehouse fixture and supported syntax](packages/ruleset/README.md).
 
 ## Project coordination
 
