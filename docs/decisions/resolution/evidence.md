@@ -70,6 +70,22 @@ an answer changes; do not create a parallel delivery plan here.
 | Summaries, errors, event origins and rule explanations | **Preserve** the ability to explain results separately from replay. Trace retention and audience filtering remain **open**; see [explanation boundaries](../../design/events.md#explaining-an-outcome). |
 | Projected state, revisions and history | **Preserve** replay and freshness checks. **Exclude** silent acceptance of incompatible facts; [recovery](../../design/state-and-history.md) must not invent a state. Storage and encoding remain **open**. |
 
+### Where attack costs belong
+
+The user suggested looking at the shared invocation in the attack tree.
+[Gatehouse](encounter.yaml) has three named attacks delegating to `attack`,
+which selects the target and pays before `strike`. In [Pathfinder](pathfinder.yaml),
+both a one-action Strike and Vicious Swing reach `strike` but the latter also
+spends a flourish and advances the penalty twice. [Fireball](magic.yaml)
+checks three balances and selects a slot according to an argument. Thus a
+shared descendant does not identify either an eligible grant or which debits
+are interchangeable. The [earlier proposal](https://github.com/dilling/dragonblood/blob/bb3e496/docs/design/commands.md#paying-for-the-same-attack-in-different-circumstances)
+called the circumstance `payment`. That conflated why an attack happens with
+what it consumes. The [revised design](../../design/commands.md#invocation-context-and-costs)
+keeps the shared command as the decision point but lets several rules interpret
+the same circumstance independently, even if nothing is spent. This
+extends the offer design, not the current native trial.
+
 ### Expression compatibility
 
 Static inspection, 2027-01-01. In the old [Rust evaluator](https://github.com/dilling/chatdnd/blob/463445c/packages/chatdnd_engine/src/expression.rs#L548-L667),

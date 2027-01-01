@@ -50,7 +50,7 @@ opportunity_attack:
           'attack' in candidate.tags and 'melee' in candidate.tags
           and ('weapon' in candidate.tags or 'unarmed' in candidate.tags)
         target: event.mover
-        payment: opportunity
+        labels: [opportunity]
 ```
 
 The [2024 rule](https://www.dndbeyond.com/sources/dnd/br-2024/rules-glossary#OpportunityAttacks)
@@ -64,23 +64,23 @@ in the working state, **not just commands enabled for ordinary turn use**.
 Apply the filter and check the selected attack's own legality against the mover
 at the origin. Skip empty offers. Return distinct handles for distinct sources.
 
-`payment: opportunity` stands for a ruleset-defined alternative accepted by
-these attacks. It permits one off-turn attempt against this mover, spends one
+`labels: [opportunity]` describes the [context of this attack](commands.md#invocation-context-and-costs).
+The example ruleset permits one off-turn attempt against this mover, spends one
 reaction on commitment even on a miss, and neither spends nor creates Action
 or Extra Attack credit. It does not waive unrelated prerequisites or costs.
 The offer supplies the target instead of prompting again. Recheck the grant,
-source, target and payment before committing. A forged choice spends nothing;
+source, target and costs before committing. A forged choice spends nothing;
 if an earlier reaction invalidates all candidates, skip the offer.
 
 Use the selected grant's own bound arguments and normal shared Strike logic.
 Then restore the mover's context and recheck the crossing. Undo Move includes
 the reaction. No new root, new attack grant or client-set reaction flag.
-**Open:** how commands declare compatible target bindings and payment alternatives.
+**Open:** how commands declare compatible target bindings and forward context.
 
 **Verification.** With zero Actions and one reaction, show sword and unarmed,
 not a ranged attack, Move or a carried flail. Stow the sword: only unarmed
 remains. Rename the unarmed command and its label: the offer is unchanged in
-meaning. Remove the last eligible grant: no prompt or payment. Decline: no
+meaning. Remove the last eligible grant: no prompt or spend. Decline: no
 draw. Select unarmed while armed: no sword dice or weapon-only effects.
 
 ## Agreed verification: transfer the defender feature
