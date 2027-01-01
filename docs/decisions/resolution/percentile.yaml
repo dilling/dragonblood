@@ -7,7 +7,6 @@ fields:
 commands:
   seal_leak:
     label: Seal leak
-    issuer: controller
     inputs: {tank: entity}
     requires: tank.pressure > 0
     resolve:

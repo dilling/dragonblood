@@ -1,15 +1,13 @@
 # What should a rules author have to write?
 
-**Draft 2 · 2026-12-31 · [Discovery #1](https://github.com/dilling/dragonblood/issues/1) · not approved for implementation.**
+**Draft 3 · 2026-12-31 · [Discovery #1](https://github.com/dilling/dragonblood/issues/1) · not approved for implementation.**
 
-Start with the YAML. Each file is an independent, deliberately small game definition with starting state under `example`, not a fragment that requires the old engine. The edit is a separate request. These are proposed semantics and test cases, not running games or complete published rules.
+Start with [the gatehouse encounter](encounter.yaml). Read the actors first, then follow `iron_blade → greatsword → attack → strike → damage`. The GM can issue that same `damage` directly. Branna cannot. These are proposed semantics and test cases, not running games or complete published rules.
 
 | Open | Change to try | Expected difference |
 |---|---|---|
-| [GM check](check.yaml) | Remove `tactical_mind` from Branna | Failed checks no longer pause. No change to the command. |
-| [Fighter](fighter.yaml) | Remove `extra_attack`, then unequip the sword | First lose the second target choice, then lose the command. |
-| [Poison](poison.yaml) | Change the source of `venom_1` | Change whose turn ends the effect without editing its definition. |
-| [Pathfinder](pathfinder.yaml) and [D&D](move.yaml) | Move from `[1,0]` to `[1,1]` | Same displacement. Stride can provoke; Step and ordinary D&D movement here do not. |
+| [Gatehouse](encounter.yaml) | Remove `extra_attack`, then unequip Branna's sword | First lose the second target choice, then lose Attack. The guard's sword is unaffected. |
+| [Pathfinder](pathfinder.yaml) and [D&D](encounter.yaml) | Move from `[1,0]` to `[1,1]` | Same displacement. Stride can provoke; Step and ordinary D&D movement here do not. |
 | [Percentile](percentile.yaml) and [live edit](edit.yaml) | Give the crew +5 on future repairs | Change a rule and initialize a field without reinterpreting any prior roll. |
 
 ## What is settled and what is proposed
@@ -18,7 +16,20 @@ The user wants a Blood engine targeting browser Wasm, a square grid, editable co
 
 **Authoring decision:** features name an existing command or event with `before` or `after`. No separate timing declarations or trigger instructions in the command body. The exact modifier syntax below is proposed.
 
-In [the check](check.yaml), `strength_check` calls `ability_check`. After its roll, Tactical Mind can improve the provisional total **before the caller receives it**. The die stays unchanged. Only the caller records success or failure. The same feature can respond to other commands that call `ability_check`.
+**One command catalog per game.** Being callable and being granted to an actor are independent. The GM is an actor without a board position, not a mode that bypasses rules. Any command can be granted if its required context is present. Removing a grant never deletes a definition. A command with no grants can still be called by name from another command or feature.
+
+### What the agent sees at the gatehouse
+
+| Authenticated controller → selected actor | Direct commands and caller-supplied inputs at setup |
+|---|---|
+| Jo → `gm` | `begin_turn(actor)`, `strength_check(subject, dc)`, `damage(target, amount)` |
+| Jo → `guard` | `attack()` from `watch_blade`, disabled because it isn't the guard's turn |
+| Jo → `scout` | `test_balance()`, disabled for the same reason |
+| Sam → `branna` | `move(route)`, `attack()` from `iron_blade`; target selection happens during resolution |
+
+Never union catalogs for the same person. Jo cannot issue `damage` as the guard. Sam cannot impersonate the GM, override the bound weapon, submit `count: 99`, or invoke `strike` by guessing its name. The plate has a feature but no controller or direct grants. Neither `ability_check` nor `strike` appears in any starting catalog. Adding `ability_check` to `gm.grants` would expose its three inputs without touching its definition.
+
+When Jo as GM requests a Strength check, `strength_check` calls `ability_check`. The GM remains the actor. Branna is the subject, so Sam answers Tactical Mind. It can improve the provisional total **before the caller receives it**. The die stays unchanged. Only the caller records success or failure.
 
 ## Reading and editing format 1
 
@@ -35,27 +46,35 @@ Names below describe behavior, not a Blood ABI. The host authenticates the issue
 | Request | Result |
 |---|---|
 | `validate(definition, state)` | Typed catalog or diagnostics containing file, pointer, offending reference, expected type and reason. No mutation. |
-| `catalog(issuer, acting_entity?, revision)` | Visible command IDs, labels, source IDs and input schemas, with unmet prerequisites or remaining input constraints. Never offer a known-invalid command as enabled. |
-| `issue(request_id, expected_revision, issuer, command, acting_entity?, grant_source?, inputs)` | Rejection, completed command receipt, or durable prompt. Recheck grants, control, types, predicates and costs; discovery is not authorization. |
+| `catalog(issuer, actor, revision)` | Only that actor's grants: command ID, label (default ID), grant ID, source, unbound input schema, known disabled reasons and remaining constraints. |
+| `issue(request_id, expected_revision, issuer, actor, grant_id, inputs)` | Rejection, completed command receipt, or durable prompt. Recheck grants, control, types, predicates and costs; discovery is not authorization. |
 | `answer(request_id, expected_revision, issuer, prompt_id, choice)` | Continue the same command exactly once or reject a stale, invalid or unauthorized answer without consuming the prompt. |
 | `activate(expected_revision, editor, changes, initialize)` | Validate definition and migrated state together. Commit both as one authorized command or neither. |
 | `undo / redo(expected_revision, authorized_issuer)` | Move the active history to a complete command boundary. Return a new revision even if the restored state was seen before. |
 
-`issuer: gm` exposes a command in the GM catalog with no required acting character. `controller` requires a current grant and control of `self`. A controlled character is not the issuer. GM control of a creature does not bypass the creature's `requires`. A GM check names a `subject`, whose controller owns the optional response. The host's authority to edit definitions or history is outside editable rules. In this draft those requests also carry unique request IDs.
+Controller bindings in `example` are trusted fixture setup. Real controllers are host-authorized, not assignable by a game command or rules patch. Authority to edit definitions or history also lives outside the game catalog. Those requests carry unique request IDs.
+
+### Grants, items and delegation
+
+* `grants: [move]` is shorthand for a list containing `{command: move}`. A grant may bind declared inputs via `with`. Resolve those expressions against the granting actor (`self`) and granting object (`source`), not caller data. The catalog omits bound inputs. Reject unknown, extra, missing or rebound inputs, and grants that lack required actor fields or item properties.
+* `inventory` maps unique instance IDs to live item definitions. `equipped` maps slots to owned instance IDs. A slot lookup returns the instance, not its name. Reject dangling references, duplicate ownership and duplicate slot assignment in this fixture. Possession alone does not grant Attack. Compute grants from current equipment at load and after each change; do not keep a second list of item-granted commands on the actor.
+* A grant is identified by actor, source instance (or actor for direct grants), and command ID. Reject duplicates on the same source. Preserve multiple sources instead of choosing one implicitly. The fixture uses only main-hand weapons: `attack` and `strike` require that specific equipped weapon. Unequipping invalidates the old grant immediately. A definition edit from `2d6` to `2d8` updates both swords for subsequent rolls, not prior facts. Instance identity, ownership and compatible effects survive. Separate definitions can represent deliberate divergence; no implicit copying or deep merging.
+* `call` references a fixed command ID, never user-selected code. It does **not** require a second grant. It **does** enforce the callee's schema, `requires`, triggers and costs. A caller passes only the explicit `with` arguments. Normal calls retain the actor. A call from a feature uses its owner as actor: the guard strikes with its own weapon using its own proficiency, not Branna's. The original issuer, grant and root command remain in the audit trail. Returning restores the caller's context.
+* Validation rejects recursive command calls, unknown IDs and incompatible bindings before activation. A missing grant denies a direct request before any roll or spending. A failed nested precondition aborts the staged root, except for explicit normal stops. Neither command names nor source labels confer authority.
 
 ## Resolution contract
 
-1. **Bind.** `grants` supplies public commands; equipped items supply additional grants with the item as `source`. Several grants of one ID remain distinct by source. Removing the source removes its grants. `internal` is never issuable directly. `call` binds typed arguments in a fresh scope, inheriting issuer, acting entity, grant source and root command ID. Reject recursive calls. No caller-supplied labels or costs override definitions.
-2. **Sequence.** Read the command's working state, including earlier writes. `let` and `as` bind immutable locals. `if` evaluates one branch. `repeat` fixes a bounded count on entry. `choose` filters candidates against current state each iteration, asks the controller, and binds the selection locally; `allow_stop` exits the repeat on stop or no candidates. In this slice starting Attack spends the action even if the first choice is declined. No eligible target at issue time should instead disable Attack (see open questions). `spend` checks a positive amount and sufficient balance; `set` checks type and bounds. Both produce concrete change facts. `record` emits a named fact with evaluated data, not an implicit state mutation.
+1. **Bind.** Resolve the selected grant or a definition-authored call as above. Create a fresh scope. `item` is an instance reference. `has(path)` tests presence without reading a missing field; `and` short-circuits, so the plate and GM never need HP or reach.
+2. **Sequence.** Read working state, including earlier writes. `let` and `as` bind immutable locals. `repeat` fixes a bounded count on entry and binds zero-based `index`. `choose` filters candidates against current state each iteration, asks the controller and binds the selection locally. `allow_stop` exits on stop or no candidates. Use the same first-choice filter in discovery and execution when evaluable before any writes or draws. Disable Attack if there are no legal targets. Stopping before the first selection spends nothing; stopping after one strike does not refund it. `spend` checks a positive amount and sufficient balance; `set` checks type and bounds. Both produce concrete change facts. `record` emits a named fact, not an implicit state mutation.
 3. **Roll.** Evaluate the plan once. `copies` defaults to one; without `keep` sum all dice, otherwise select the highest/lowest single die (first on ties). `face` is defined only for a single selected die. Add named bonuses once. Persist plan, faces, selection, contributions with source IDs and total. Never ask the agent to calculate an authoritative result. Human roll confirmation can pause before drawing; a reroll is a new draw, not a replay.
-4. **Trigger.** A target must resolve unambiguously to a command (including internal calls) or event. Reject missing targets, wrong-phase references and incompatible fields. Before a command, bind validated inputs and private `defaults` as `args`; callers cannot supply defaults. Apply before-features, then execute with the effective arguments. Evaluate the optional `result` map from locals, run after-features and return the adjusted result via `as`. After-command is not after-commit. Before an event, `event` is a proposal; after application it is a read-only fact. Consequences produce new facts, never rewrite old ones. Replay runs no triggers.
+4. **Trigger.** A target must resolve unambiguously to a command or event. Reject missing targets, wrong-phase references and incompatible fields. Before a command, bind validated inputs and command-defined `defaults` as `args`; callers cannot supply defaults. Apply before-features, then execute with the effective arguments. Evaluate the optional `result` map from locals, run after-features and return the adjusted result via `as`. After-command is not after-commit. Before an event, `event` is a proposal; after application it is a read-only fact. Consequences produce new facts, never rewrite old ones. Replay runs no triggers.
 5. **Resolve participants.** See the phase and modifier rules below. Nested commands and events finish their own triggers before the enclosing sequence advances.
 6. **Traverse.** A host may suggest a route; the engine checks contiguous grid crossings and resolves them in order, independent of animation. For these clear-board examples adjacency is eight neighbors and distance is maximum coordinate difference in cells. Routes tested are orthogonal, one cell per crossing. For each crossing `walk` proposes `entity_moved` with `mover`, `origin`, `destination` and command-defined `tags`. A `once_per_walk` offer is consumed on presentation, including decline, per feature instance. Recheck origin, `while` and cost after before-effects. If no longer legal, stop without charging for the unmade crossing or firing after-effects. Otherwise charge and apply displacement together, then resolve after-effects. Recheck before advancing. Previously completed crossings and resolved consequences stand on a normal stop. Step's protection is a tag interpreted by the rule, not a switch in the grid engine.
 7. **Bound and explain.** Require finite host limits for input size, path length, repeats, dice, nesting, total operations and prompts per root, retained across resumes. Reject over-limit plans or abort invalid resolutions without publishing partial authoritative state. Diagnostics include command, operation path and source. Trace each predicate, selected grant, contribution and parent operation. A trace explains an outcome; it is not needed to recreate it.
 
 ### Feature scope and modifiers
 
-Match active features across entities at the start of each phase. `self` in a feature is its owner. `command.actor` and `command.source` identify the acting entity and originating grant source, inherited through calls. An effect instance's own `source` is separate. A GM check can have a subject without an actor. `expires` removes only that instance after the matching phase and records removal. New instances cannot join a phase in progress.
+Match active features across entities at the start of each phase. `self` in a feature is its owner. `command.actor` identifies the actor of the command being observed. An effect instance's own `source` is separate. `expires` removes only that instance after the matching phase and records removal. New instances cannot join a phase in progress.
 
 Evaluate `when` against phase-entry values and working state. `optional` asks the owner's controller before executing; decline has no cost. No controller is an invalid optional binding. Within a feature, later operations see its own adjustments: Tactical Mind tests the **updated** total, not the original or a twice-added bonus.
 
@@ -77,8 +96,9 @@ Edit activation records the complete resulting definition and concrete migration
 |---|---|
 | GM check, Branna, DC 15, d20 = 8 | Total 12. Only Sam can answer. Decline → 12, three uses. Accept +2 → 14, three uses. Accept +3 → 15, two uses. A natural 11 needs no prompt. Reload mid-prompt must not redraw. |
 | Attack guard then scout; faces 19 and 6; damage dice 1,2,3,4 then 3,3 | One action spent. Guard loses 14 (four dice +4), scout loses 10 (13 hits). Undo restores both and the action. Without Champion the 19 hits but only two damage dice roll. Direct `strike` rejected. |
-| Orc balance, then GM begins rogue turn | Advantage and disadvantage cancel to one die, +1. Only `venom_1` expires; on orc's next turn take higher of two +1. Undoing the triggering turn command restores the instance. |
-| Runner `[1,0] → [1,1] → [2,1]` | PF Stride offers on first exit only, costs one action. Step accepts only first crossing, no offer. D&D offers on second exit only. Plate stops a proposed third crossing; movement left 20. Undo restores 30, starting position, reaction if spent, and mobility. |
+| GM begins scout turn, scout tests balance, GM begins Branna turn | Advantage and disadvantage cancel to one die, +1. Only `venom_1` expires; on scout's next turn take higher of two +1. Undoing the triggering turn command restores the instance. |
+| PF runner or Branna `[1,0] → [1,1] → [2,1] → [3,1]` | PF Stride offers on first exit only, costs one action. Step accepts only the first crossing as its own route, no offer. D&D offers on second exit only. Accept with guard face 15 (+4) and damage dice 3,4 (+2): Branna loses 9 HP, guard spends a reaction but no action. Plate stops the third crossing; movement left 20. Undo Move restores HP, 30 movement, starting position, reaction and mobility together. |
+| Jo switches from GM to guard and reuses the GM damage grant | Rejected, no facts. A successful guard strike may still call the identical damage definition. A stale grant after unequipping also fails. |
 | Station, face 65, then edit, then 65 again | First attempt fails, pressure 3. Second succeeds, pressure 0. Undo twice restores pre-edit definition and removes `leaks`. Redo repeats the same outcomes. Invalid field reference or stale patch changes nothing. |
 | Crash after append but before acknowledgement | Restart plus identical request produces one receipt and one expenditure. Full replay and snapshot-assisted replay agree on active state and definition. |
 
@@ -86,9 +106,9 @@ Verification target: same fixtures, injected draws and choices yield the same or
 
 ## Limits and questions for review
 
-* These examples intentionally stop at **electing** a movement reaction. They don't resolve its Strike, damage or disruption. They assume visible enemies, ordinary voluntary land movement, clear terrain and one-cell reach. PF Step also excludes difficult terrain; neither fixture covers forced movement, non-displacing move actions, terrain prices or diagonal distance rules. [PF Step](https://2e.aonprd.com/Actions.aspx?ID=2304), [Stride](https://2e.aonprd.com/Actions.aspx?ID=2305), [timing](https://2e.aonprd.com/Rules.aspx?ID=2355), [Reactive Strike](https://2e.aonprd.com/Actions.aspx?ID=2256), [D&D Opportunity Attacks](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game#OpportunityAttacks). PF's square-exit trigger is modeled at the before boundary here, not a claim of identical timing text.
+* Pathfinder stops at electing a reaction. D&D resolves the strike. Both assume visible enemies, ordinary voluntary land movement, clear terrain and one-cell reach. PF Step also excludes difficult terrain; neither fixture covers forced movement, non-displacing move actions, terrain prices or diagonal distance rules. [PF Step](https://2e.aonprd.com/Actions.aspx?ID=2304), [Stride](https://2e.aonprd.com/Actions.aspx?ID=2305), [timing](https://2e.aonprd.com/Rules.aspx?ID=2355), [Reactive Strike](https://2e.aonprd.com/Actions.aspx?ID=2256), [D&D Opportunity Attacks](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game#OpportunityAttacks). PF's square-exit trigger is modeled at the before boundary here, not a claim of identical timing text.
 * Branna is a historical design fixture, not a certified sheet. No build progression, mastery, Savage Attacker, complete proficiency rules or movement interleaved between strikes yet. Are two target prompts within one command enough, or must the player issue unrelated commands between strikes? That changes undo ownership.
-* Do we want a generic eligibility query for target choice at discovery as well as execution? How should several players order simultaneous reactions? Should an edit affect already-active effect instances or pin their original definition? Draft assumes compatible instances follow the active definition.
+* How should several players order simultaneous reactions? Draft assumes compatible instances follow the active definition. Inline definitions and editing an individual instance into a distinct definition still need authoring examples.
 * Triggers now depend on command and event names. Renaming or inlining `ability_check` must flag affected features at validation. Which proposed event fields, if any, should rules be able to adjust or prevent before application?
 
 See [evidence and comparison](evidence.md) for what changed from the Rust project.

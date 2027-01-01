@@ -10,7 +10,6 @@ fields:
 commands:
   step:
     label: Step
-    issuer: controller
     inputs: {route: path}
     requires: self == turn and self.actions > 0 and self.speed >= 10 and length(route) == 1
     resolve:
@@ -21,7 +20,6 @@ commands:
 
   stride:
     label: Stride
-    issuer: controller
     inputs: {route: path}
     requires: self == turn and self.actions > 0 and length(route) * 5 <= self.speed
     resolve:

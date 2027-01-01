@@ -1,0 +1,273 @@
+# D&D 2024 design fixture. Start here: who can do what, and why?
+format: 1
+id: gatehouse
+
+example:
+  turn: branna
+  entities:
+    gm:
+      controller: jo
+      grants: [begin_turn, strength_check, damage]
+
+    branna:
+      controller: sam
+      position: [1, 0]
+      hp: 49
+      ac: 19
+      strength: 18
+      proficiency: 3
+      second_wind: 3
+      action: 1
+      movement: 30
+      immobilized: false
+      grants: [move]
+      inventory:
+        iron_blade: greatsword
+      equipped: {main_hand: iron_blade}
+      features: [extra_attack, martial_training, improved_critical, tactical_mind]
+
+    guard:
+      controller: jo
+      position: [0, 0]
+      hp: 30
+      ac: 15
+      strength: 14
+      proficiency: 2
+      action: 1
+      reactions: 1
+      reach: 1
+      inventory:
+        watch_blade: greatsword
+      equipped: {main_hand: watch_blade}
+      features: [martial_training, opportunity_attack]
+
+    scout:
+      controller: jo
+      position: [2, 0]
+      hp: 12
+      ac: 13
+      dexterity: 13
+      grants: [test_balance]
+      features: [steady]
+
+    plate: {position: [2, 1], features: [pressure_plate]}
+
+  effects:
+    venom_1: {feature: poisoned, owner: scout, source: branna}
+
+items:
+  greatsword:
+    name: Greatsword
+    tags: [weapon, martial]
+    damage: 2d6
+    equipped:
+      grants:
+        - command: attack
+          with: {weapon: source}
+
+fields:
+  hp: counter
+  ac: integer
+  strength: integer
+  dexterity: integer
+  proficiency: integer
+  second_wind: counter
+  action: counter
+  movement: counter
+  immobilized: boolean
+  reactions: counter
+  reach: integer
+
+derived:
+  strength_mod: floor((self.strength - 10) / 2)
+  dexterity_mod: floor((self.dexterity - 10) / 2)
+
+commands:
+  begin_turn:
+    label: Begin turn
+    inputs: {actor: entity}
+    requires: has(actor.hp) and actor.hp > 0
+    resolve:
+      - set: turn
+        value: actor
+      - if: has(actor.action)
+        then:
+          - set: actor.action
+            value: 1
+      - if: has(actor.movement)
+        then:
+          - set: actor.movement
+            value: 30
+      - if: has(actor.reactions)
+        then:
+          - set: actor.reactions
+            value: 1
+
+  strength_check:
+    label: Strength check
+    inputs: {subject: entity, dc: integer}
+    resolve:
+      - call: ability_check
+        with: {subject: subject, dc: dc, bonus: subject.strength_mod}
+        as: check
+      - record: check_finished
+        values:
+          subject: subject
+          total: check.total
+          passed: check.total >= dc
+
+  ability_check:
+    inputs: {subject: entity, dc: integer, bonus: integer}
+    resolve:
+      - roll: d20
+        as: initial
+        bonuses: {ability: bonus}
+    result: {total: initial.total}
+
+  attack:
+    label: Attack
+    inputs: {weapon: item}
+    defaults: {count: 1}
+    requires: self == turn and self.action > 0 and self.hp > 0 and weapon == self.equipped.main_hand
+    resolve:
+      - repeat: count
+        resolve:
+          - choose: target
+            from: entities
+            where: >
+              candidate != self and has(candidate.hp) and candidate.hp > 0
+              and adjacent(self, candidate)
+            allow_stop: true
+          - if: index == 0
+            then:
+              - spend: self.action
+                amount: 1
+          - call: strike
+            with: {weapon: weapon, target: target}
+
+  strike:
+    inputs: {weapon: item, target: entity}
+    requires: >
+      self.hp > 0 and target.hp > 0 and self != target
+      and adjacent(self, target) and weapon == self.equipped.main_hand
+    defaults: {bonus: 0, critical_at: 20}
+    resolve:
+      - roll: d20
+        as: hit
+        bonuses: {strength: self.strength_mod, training: bonus}
+      - let: critical
+        value: hit.face >= critical_at
+      - if: critical or (hit.face != 1 and hit.total >= target.ac)
+        then:
+          - roll: weapon.damage
+            copies: "if(critical, 2, 1)"
+            bonuses: {strength: self.strength_mod}
+            as: rolled
+          - call: damage
+            with: {target: target, amount: rolled.total}
+        else:
+          - record: missed
+            values: {target: target}
+
+  damage:
+    label: Apply damage
+    inputs: {target: entity, amount: integer}
+    requires: has(target.hp) and amount >= 0
+    resolve:
+      - set: target.hp
+        value: max(0, target.hp - amount)
+
+  move:
+    label: Move
+    inputs: {route: path}
+    requires: >
+      self == turn and self.hp > 0 and not self.immobilized
+      and length(route) * 5 <= self.movement
+    resolve:
+      - walk: route
+        tags: [own_speed]
+        while: self.hp > 0 and not self.immobilized and self.movement >= 5
+        cost: {field: self.movement, amount: 5}
+
+  test_balance:
+    label: Test balance
+    requires: self == turn
+    defaults: {advantage: false, disadvantage: false}
+    resolve:
+      - roll: d20
+        as: balance
+        copies: "if(advantage == disadvantage, 1, 2)"
+        keep: "if(disadvantage, 'lowest', 'highest')"
+        bonuses: {dexterity: self.dexterity_mod}
+
+features:
+  tactical_mind:
+    after: ability_check
+    when: self == args.subject and result.total < args.dc and self.second_wind > 0
+    optional: Use Tactical Mind?
+    resolve:
+      - roll: d10
+        as: extra
+      - add: result.total
+        value: extra.total
+      - if: result.total >= args.dc
+        then:
+          - spend: self.second_wind
+            amount: 1
+
+  extra_attack:
+    before: attack
+    when: self == command.actor
+    resolve:
+      - at_least: args.count
+        value: 2
+
+  martial_training:
+    before: strike
+    when: "self == command.actor and 'martial' in args.weapon.tags"
+    resolve:
+      - add: args.bonus
+        value: self.proficiency
+
+  improved_critical:
+    before: strike
+    when: "self == command.actor and 'weapon' in args.weapon.tags"
+    resolve:
+      - at_most: args.critical_at
+        value: 19
+
+  opportunity_attack:
+    before: entity_moved
+    when: >
+      self != event.mover and self.hp > 0 and self.reactions > 0
+      and has(self.equipped.main_hand) and 'own_speed' in event.tags
+      and distance(self, event.origin) <= self.reach
+      and distance(self, event.destination) > self.reach
+    optional: Make an Opportunity Attack?
+    resolve:
+      - spend: self.reactions
+        amount: 1
+      - call: strike
+        with: {weapon: self.equipped.main_hand, target: event.mover}
+
+  pressure_plate:
+    after: entity_moved
+    when: event.destination == self.position
+    resolve:
+      - set: event.mover.immobilized
+        value: true
+
+  steady:
+    before: test_balance
+    when: self == command.actor
+    resolve:
+      - enable: args.advantage
+
+  poisoned:
+    before: test_balance
+    when: self == command.actor
+    resolve:
+      - enable: args.disadvantage
+    expires:
+      after: begin_turn
+      when: args.actor == source
