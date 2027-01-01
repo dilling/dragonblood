@@ -1,0 +1,26 @@
+# Original non-d20 control. No character classes, initiative, HP, or movement.
+format: 1
+id: station
+fields:
+  repair: integer
+  pressure: counter
+commands:
+  seal_leak:
+    label: Seal leak
+    issuer: controller
+    inputs: {tank: entity}
+    requires: tank.pressure > 0
+    resolve:
+      - roll: d100
+        as: test
+      - if: test.face <= self.repair
+        then:
+          - set: tank.pressure
+            value: 0
+        else:
+          - record: leak_persists
+            values: {tank: tank}
+example:
+  entities:
+    crew: {controller: lee, repair: 63, grants: [seal_leak]}
+    coolant: {pressure: 3}

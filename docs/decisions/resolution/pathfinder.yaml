@@ -1,0 +1,61 @@
+# PF2e Remaster. Land, clear orthogonal route. Stop the example at reaction election.
+format: 1
+id: pathfinder
+fields:
+  actions: counter
+  speed: integer
+  reactions: counter
+  reach: integer
+
+commands:
+  step:
+    label: Step
+    issuer: controller
+    inputs: {route: path}
+    requires: self == turn and self.actions > 0 and self.speed >= 10 and length(route) == 1
+    resolve:
+      - spend: self.actions
+        amount: 1
+      - walk: route
+        tags: [careful]
+
+  stride:
+    label: Stride
+    issuer: controller
+    inputs: {route: path}
+    requires: self == turn and self.actions > 0 and length(route) * 5 <= self.speed
+    resolve:
+      - spend: self.actions
+        amount: 1
+      - walk: route
+        tags: [exposed]
+
+features:
+  reactive_strike:
+    at: before_crossing
+    when: >
+      self != mover and self.reactions > 0 and 'exposed' in tags
+      and distance(self, origin) <= self.reach
+    limit: once_per_walk
+    optional: Make a Reactive Strike?
+    resolve:
+      - spend: self.reactions
+        amount: 1
+      - record: reactive_strike_elected
+        values: {attacker: self, target: mover}
+
+example:
+  turn: runner
+  entities:
+    runner:
+      controller: sam
+      position: [1, 0]
+      grants: [step, stride]
+      actions: 3
+      speed: 25
+    sentry:
+      controller: jo
+      position: [0, 0]
+      features: [reactive_strike]
+      reactions: 1
+      reach: 1

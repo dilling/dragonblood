@@ -1,0 +1,109 @@
+# D&D 2024 slice: one equipped weapon, one Attack command, fresh target per strike.
+format: 1
+id: fighter
+fields:
+  strength: integer
+  proficiency: integer
+  action: counter
+  ac: integer
+  hp: counter
+derived:
+  strength_mod: floor((self.strength - 10) / 2)
+
+items:
+  greatsword:
+    equipped:
+      grants: [attack]
+    tags: [weapon, martial]
+    damage: 2d6
+
+commands:
+  attack:
+    label: Attack
+    issuer: controller
+    requires: self == turn and self.action > 0
+    resolve:
+      - spend: self.action
+        amount: 1
+      - window: attack_count
+        owner: self
+        values: {count: 1}
+        as: allowance
+      - repeat: allowance.count
+        resolve:
+          - choose: target
+            from: entities
+            where: candidate != self and candidate.hp > 0 and adjacent(self, candidate)
+            allow_stop: true
+          - call: strike
+            with: {target: target}
+
+internal:
+  strike:
+    inputs: {target: entity}
+    resolve:
+      - window: weapon_attack
+        owner: self
+        values: {tags: source.tags, bonus: 0, critical_at: 20}
+        as: attack
+      - roll: d20
+        as: hit
+        bonuses:
+          strength: self.strength_mod
+          training: attack.bonus
+      - let: critical
+        value: hit.face >= attack.critical_at
+      - if: critical or (hit.face != 1 and hit.total >= target.ac)
+        then:
+          - roll: source.damage
+            copies: "if(critical, 2, 1)"
+            bonuses: {strength: self.strength_mod}
+            as: damage
+          - set: target.hp
+            value: max(0, target.hp - damage.total)
+        else:
+          - record: missed
+            values: {target: target}
+
+windows:
+  attack_count:
+    values: {count: integer}
+    contributions: {count: max}
+  weapon_attack:
+    values: {tags: tags, bonus: integer, critical_at: integer}
+    contributions: {bonus: sum, critical_at: min}
+
+features:
+  extra_attack:
+    at: attack_count
+    resolve:
+      - contribute: count
+        value: 2
+  martial_training:
+    at: weapon_attack
+    when: "'martial' in tags"
+    resolve:
+      - contribute: bonus
+        value: self.proficiency
+  improved_critical:
+    at: weapon_attack
+    when: "'weapon' in tags"
+    resolve:
+      - contribute: critical_at
+        value: 19
+
+example:
+  turn: branna
+  entities:
+    branna:
+      controller: sam
+      position: [0, 0]
+      strength: 18
+      proficiency: 3
+      action: 1
+      hp: 49
+      ac: 19
+      equipped: [greatsword]
+      features: [extra_attack, martial_training, improved_critical]
+    guard: {position: [1, 0], hp: 30, ac: 15}
+    scout: {position: [0, 1], hp: 12, ac: 13}

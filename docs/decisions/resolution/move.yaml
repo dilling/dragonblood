@@ -1,0 +1,58 @@
+# D&D 2024. Same board. Visible enemies, ordinary movement, no Disengage.
+format: 1
+id: move
+fields:
+  movement: counter
+  reactions: counter
+  reach: integer
+  immobilized: boolean
+
+commands:
+  move:
+    label: Move
+    issuer: controller
+    inputs: {route: path}
+    requires: self == turn and not self.immobilized and length(route) * 5 <= self.movement
+    resolve:
+      - walk: route
+        tags: [own_speed]
+        while: not self.immobilized and self.movement >= 5
+        cost: {field: self.movement, amount: 5}
+
+features:
+  opportunity_attack:
+    at: before_crossing
+    when: >
+      self != mover and self.reactions > 0 and 'own_speed' in tags
+      and distance(self, origin) <= self.reach
+      and distance(self, destination) > self.reach
+    optional: Make an Opportunity Attack?
+    resolve:
+      - spend: self.reactions
+        amount: 1
+      - record: opportunity_attack_elected
+        values: {attacker: self, target: mover}
+
+  pressure_plate:
+    at: after_crossing
+    when: destination == self.position
+    resolve:
+      - set: mover.immobilized
+        value: true
+
+example:
+  turn: runner
+  entities:
+    runner:
+      controller: sam
+      position: [1, 0]
+      grants: [move]
+      movement: 30
+      immobilized: false
+    sentry:
+      controller: jo
+      position: [0, 0]
+      features: [opportunity_attack]
+      reactions: 1
+      reach: 1
+    plate: {position: [2, 1], features: [pressure_plate]}

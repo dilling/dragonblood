@@ -1,0 +1,67 @@
+# Old orc fixture, with the expiry tied to the effect instance, not a hardcoded rogue.
+format: 1
+id: poison
+fields:
+  dexterity: integer
+derived:
+  dexterity_mod: floor((self.dexterity - 10) / 2)
+
+commands:
+  begin_turn:
+    label: Begin turn
+    issuer: gm
+    inputs: {actor: entity}
+    resolve:
+      - set: turn
+        value: actor
+      - window: turn_started
+        owner: all
+        values: {actor: actor}
+  test_balance:
+    label: Test balance
+    issuer: controller
+    requires: self == turn
+    resolve:
+      - window: ability_roll
+        owner: self
+        values: {advantage: false, disadvantage: false}
+        as: mode
+      - roll: d20
+        as: balance
+        copies: "if(mode.advantage == mode.disadvantage, 1, 2)"
+        keep: "if(mode.disadvantage, 'lowest', 'highest')"
+        bonuses: {dexterity: self.dexterity_mod}
+
+windows:
+  turn_started:
+    values: {actor: entity}
+  ability_roll:
+    values: {advantage: boolean, disadvantage: boolean}
+    contributions: {advantage: any, disadvantage: any}
+
+features:
+  steady:
+    at: ability_roll
+    resolve:
+      - contribute: advantage
+        value: true
+  poisoned:
+    at: ability_roll
+    resolve:
+      - contribute: disadvantage
+        value: true
+    expires:
+      at: turn_started
+      when: actor == source
+
+example:
+  turn: orc
+  entities:
+    orc:
+      controller: jo
+      dexterity: 13
+      grants: [test_balance]
+      features: [steady]
+    rogue: {controller: sam}
+  effects:
+    venom_1: {feature: poisoned, owner: orc, source: rogue}
