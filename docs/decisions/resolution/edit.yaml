@@ -1,0 +1,11 @@
+# Authoring request, not a rule. Both editors use the same boundary.
+game: dock_7
+base_revision: 12
+definition: station
+changes:
+  - replace: /commands/seal_leak/resolve/1/if
+    value: test.face <= self.repair + 5
+  - add: /fields/leaks
+    value: counter
+initialize:
+  coolant: {leaks: 1}

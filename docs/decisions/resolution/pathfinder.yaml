@@ -1,0 +1,307 @@
+# PF2e Remaster. Level 5 Fighter, sword mastery, unruned greatsword.
+# Runner's turn; sentry has already taken a turn and has a reaction available.
+format: 1
+id: pathfinder
+traits:
+  character:
+    grants: [step, stride, unarmed_attack]
+  fighter:
+    requires: self.level >= 1 and self.level <= 5
+    features: [reactive_strike]
+  sword_mastery:
+    requires: "'fighter' in self.traits and self.level >= 5"
+    features: [sword_specialization]
+  vicious_swing:
+    requires: "'fighter' in self.traits"
+    grants: [vicious_swing]
+    features: [recover_flourish]
+
+fields:
+  level: integer
+  actions: counter
+  speed: integer
+  reactions: counter
+  reach: integer
+  hp: counter
+  ac: integer
+  strength_mod: integer
+  fixed_unarmed_proficiency: integer
+  unarmed_damage: dice
+  attacks: counter
+  flourish: counter
+  prepared_fireballs: counter
+  spell_dc: integer
+  reflex: integer
+
+derived:
+  sword_proficiency: "self.level + if('sword_mastery' in self.traits, 6, 4)"
+  unarmed_proficiency: "if('fighter' in self.traits, self.level + 4, self.fixed_unarmed_proficiency)"
+
+items:
+  greatsword:
+    damage: 1d12
+    equipped:
+      grants: [greatsword_attack]
+
+rolls:
+  melee_attack:
+    inputs: {strength: integer, proficiency: integer, prior_attacks: counter, agile: boolean}
+    dice: d20
+    bonuses:
+      strength: strength
+      proficiency_bonus: proficiency
+      multiple_attack_penalty: "if(agile, -4, -5) * min(prior_attacks, 2)"
+
+commands:
+  begin_round:
+    resolve:
+      - record: round_started
+
+  begin_turn:
+    inputs: {actor: entity}
+    requires: has(actor.actions) and actor.hp > 0
+    resolve:
+      - set: turn
+        value: actor
+      - set: actor.actions
+        value: 3
+      - if: has(actor.reactions)
+        then:
+          - set: actor.reactions
+            value: 1
+      - if: has(actor.attacks)
+        then:
+          - set: actor.attacks
+            value: 0
+
+  unarmed_attack:
+    label: Strike (Unarmed)
+    inputs: {target: entity}
+    requires: self == turn and self.actions >= 1
+    resolve:
+      - spend: self.actions
+        amount: 1
+      - call: strike
+        with: {target: target, unarmed: true, counts_as: 1, dice_count: 1}
+
+  greatsword_attack:
+    label: Strike (Greatsword)
+    inputs: {target: entity}
+    requires: self == turn and self.actions >= 1
+    resolve:
+      - spend: self.actions
+        amount: 1
+      - call: strike
+        with: {target: target, unarmed: false, counts_as: 1, dice_count: 1}
+
+  vicious_swing:
+    inputs: {target: entity}
+    requires: self == turn and self.actions >= 2 and self.flourish > 0
+    resolve:
+      - spend: self.actions
+        amount: 2
+      - spend: self.flourish
+        amount: 1
+      - call: strike
+        with: {target: target, unarmed: false, counts_as: 2, dice_count: 2}
+
+  strike:
+    inputs: {target: entity, unarmed: boolean, counts_as: counter, dice_count: counter}
+    defaults: {circumstance_penalty: 0}
+    requires: >
+      self.hp > 0 and self != target and target.hp > 0
+      and adjacent(self, target) and (unarmed or has(self.equipped.main_hand))
+    resolve:
+      - roll: melee_attack
+        with:
+          strength: self.strength_mod
+          proficiency: "if(unarmed, self.unarmed_proficiency, self.sword_proficiency)"
+          agile: unarmed
+          prior_attacks: "if(counts_as == 0, 0, self.attacks)"
+        as: hit
+      - if: counts_as > 0
+        then:
+          - set: self.attacks
+            value: self.attacks + counts_as
+      - call: degree
+        with: {total: hit.total, face: hit.face, dc: target.ac + circumstance_penalty}
+        as: outcome
+      - record: strike_checked
+        values: {target: target, degree: outcome.rank}
+      - if: outcome.rank >= 2
+        then:
+          - roll: "if(unarmed, self.unarmed_damage, self.equipped.main_hand.damage)"
+            copies: dice_count
+            bonuses: {strength: self.strength_mod}
+            as: damage
+          - let: multiplier
+            value: "if(outcome.rank == 3, 2, 1)"
+          - set: target.hp
+            value: max(0, target.hp - damage.total * multiplier)
+    result: {critical: outcome.rank == 3}
+
+  # 0 critical failure, 1 failure, 2 success, 3 critical success.
+  degree:
+    inputs: {total: integer, face: integer, dc: integer}
+    resolve:
+      - let: margin
+        value: total - dc
+      - let: base
+        value: "if(margin >= 10, 3, if(margin >= 0, 2, if(margin <= -10, 0, 1)))"
+      - let: shift
+        value: "if(face == 20, 1, if(face == 1, -1, 0))"
+    result:
+      rank: max(0, min(3, base + shift))
+
+  # Rank 3, prepared. The selected point is a grid intersection, not a creature.
+  fireball:
+    label: Fireball
+    inputs: {origin: corner}
+    requires: >
+      self == turn and self.hp > 0 and self.actions >= 2
+      and self.prepared_fireballs > 0 and distance(origin, self, 'alternating') <= 100
+    resolve:
+      - spend: self.actions
+        amount: 2
+      - spend: self.prepared_fireballs
+        amount: 1
+      - roll: 6d6
+        as: blast
+      - for_each: entities
+        as: target
+        where: has(target.hp) and distance(origin, target, 'alternating') <= 4
+        resolve:
+          - call: basic_reflex
+            with: {subject: target, dc: self.spell_dc, amount: blast.total}
+            as: save
+        collect:
+          as: hits
+          values: {target: target, amount: save.damage}
+      - for_each: hits
+        as: hit
+        resolve:
+          - set: hit.target.hp
+            value: max(0, hit.target.hp - hit.amount)
+
+  basic_reflex:
+    inputs: {subject: entity, dc: integer, amount: counter}
+    resolve:
+      - roll: d20
+        roller: subject
+        bonuses: {reflex: subject.reflex}
+        as: save
+      - call: degree
+        with: {total: save.total, face: save.face, dc: dc}
+        as: outcome
+      - record: reflex_resolved
+        values: {subject: subject, degree: outcome.rank}
+    result:
+      damage: >
+        if(outcome.rank == 3, 0,
+          if(outcome.rank == 2, max(1, floor(amount / 2)),
+            if(outcome.rank == 1, amount, amount * 2)))
+
+  step:
+    label: Step
+    inputs: {route: path}
+    requires: self == turn and self.hp > 0 and self.actions > 0 and self.speed >= 10 and length(route) == 1
+    resolve:
+      - spend: self.actions
+        amount: 1
+      - walk: route
+        tags: [careful]
+        while: self.hp > 0
+
+  stride:
+    label: Stride
+    inputs: {route: path}
+    requires: self == turn and self.hp > 0 and self.actions > 0 and length(route) * 5 <= self.speed
+    resolve:
+      - spend: self.actions
+        amount: 1
+      - walk: route
+        tags: [exposed]
+        while: self.hp > 0
+
+features:
+  recover_flourish:
+    after: begin_round
+    resolve:
+      - set: self.flourish
+        value: 1
+
+  reactive_strike:
+    before: entity_moved
+    when: >
+      self != event.mover and self.hp > 0 and self.reactions > 0
+      and has(self.equipped.main_hand) and 'exposed' in event.tags
+      and distance(self, event.origin) <= self.reach
+    limit: once_per_walk
+    optional: Make a Reactive Strike?
+    resolve:
+      - spend: self.reactions
+        amount: 1
+      - call: strike
+        with: {target: event.mover, unarmed: false, counts_as: 0, dice_count: 1}
+
+  sword_specialization:
+    after: strike
+    when: self == command.actor and not args.unarmed and result.critical
+    optional: Make the target off-guard?
+    resolve:
+      - attach: off_guard
+        owner: args.target
+        source: self
+
+  off_guard:
+    before: strike
+    when: self == args.target
+    resolve:
+      - at_most: args.circumstance_penalty
+        value: -2
+    expires:
+      after: begin_turn
+      when: args.actor == source
+
+example:
+  turn: runner
+  entities:
+    gm: {grants: [begin_round, begin_turn]}
+    mage:
+      position: [12, 0]
+      grants: [fireball]
+      prepared_fireballs: 1
+      spell_dc: 21
+      actions: 0
+      hp: 42
+      ac: 20
+      reflex: 9
+    runner:
+      traits: [character]
+      position: [1, 0]
+      strength_mod: 2
+      fixed_unarmed_proficiency: 7
+      unarmed_damage: 1d4
+      attacks: 0
+      actions: 3
+      speed: 25
+      hp: 65
+      ac: 23
+      reflex: 10
+    sentry:
+      traits: [character, fighter, sword_mastery, vicious_swing]
+      level: 5
+      position: [0, 0]
+      inventory: [greatsword]
+      equipped: {main_hand: greatsword}
+      hp: 60
+      ac: 22
+      reflex: 11
+      speed: 25
+      strength_mod: 4
+      unarmed_damage: 1d4
+      actions: 0
+      attacks: 2
+      flourish: 1
+      reactions: 1
+      reach: 1
