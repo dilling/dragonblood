@@ -100,7 +100,10 @@ host may render a menu or agent tool but must not become the rules interpreter.
 
 ## Discovery round trip
 
-**Proposed native demonstration.** One public consumer, two independent games.
+**[Agreed native demonstration](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273716622).**
+One public consumer, two independent games. Keep existing native encounter
+checks passing. The observable behavior is agreed; API spelling and example
+values remain illustrative.
 See [test data and expected observations](../decisions/resolution/discovery-cases.yaml).
 This exercises one slot and finite choices. It does not require a full expression
 language, a browser, an agent, a durable store or a complete character builder.

@@ -48,7 +48,7 @@ when a decision changes; preserve the reason and the superseded decision's sourc
   [Pathfinder ruleset](../decisions/resolution/pathfinder.yaml) for different costs,
   movement triggers, saving throws and degrees of success.
 * [Equipment and a maintenance valve](../decisions/resolution/discovery-cases.yaml):
-  two proposed consumer tests, not another definition language.
+  worked cases for the agreed consumer trial, not another definition language.
 
 These files are design examples. The [native test fixture](../../packages/ruleset/gatehouse.yaml)
 is a separate, reduced dialect. Its capabilities do not define the design.

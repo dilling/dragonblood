@@ -1,4 +1,4 @@
-# Proposed test vectors, not definitions or a runner. Labels are visible choices;
+# Worked vectors for the agreed trial, not definitions or a runner. Labels are visible choices;
 # only the test observer knows expected identities and state. Fresh game per case.
 equipment:
   # Reduced demonstration, not the published D&D damage rules.
