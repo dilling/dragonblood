@@ -1,11 +1,12 @@
 # What should a rules author have to write?
 
-**Draft 9 · 2026-12-31 · [Discovery #1](https://github.com/dilling/dragonblood/issues/1) · not approved for implementation.**
+**Draft 10 · 2026-12-31 · [Discovery #1](https://github.com/dilling/dragonblood/issues/1) · not approved for implementation.**
 
 Start with [the gatehouse encounter](encounter.yaml). Branna has the `character` trait and a greatsword equipped. The engine resolves **Unarmed Attack** from the trait and **Greatsword Attack** from the item. Neither is copied into Branna's authored grants. Compare [the Pathfinder fighter](pathfinder.yaml) and [the level-five audit](level-five.md). These are proposed semantics, not running games or complete published rules.
 
 | Open | Change to try | Expected difference |
 |---|---|---|
+| [D&D spell interaction](magic.yaml) and [Pathfinder Fireball](pathfinder.yaml) | [Compare two rulesets](spells.md) | Each caster supplies a point, not a list of victims. Save outcomes and costs differ. |
 | [Progression cases](progression.md) | Compare Fighter 1, 2 and 5 with an exhausted Fighter 5 | Action Surge is absent at 1, granted at 2 and still granted but disabled when spent. |
 | [Gatehouse](encounter.yaml) | Remove `champion` from Branna, then unequip her sword | First lose Improved Critical and its associated movement, then lose Greatsword Attack. Unarmed Attack remains. |
 | [Turn cases](turn-cases.yaml) | Follow the first two sequences side by side | The first finishes with a flail hit. In the second a reaction stops Branna before she draws it. Both undo as one Attack. |
@@ -56,6 +57,10 @@ When `gm` requests a Strength check, `strength_check` calls `ability_check`. The
 `reroll: die` accepts only a die chosen from that pending draw. Draw the same die size once and record `die_replaced` with original ID, new ID and face. Never edit the original fact or recursively emit another `dice_rolled` for this replacement. Use the new face even when worse, recompute selection across the effective faces, then add bonuses once. Reject a foreign or stale selection before spending. Persist the choice, payment and replacement together before any later prompt; never redraw on recovery. Draft limit: one replacement per draw. A second competing replacement requires a precedence rule, not silent ID ordering.
 
 `walk: prompt` requests an optional route from the current actor instead of reading a path argument. `up_to` bounds crossings, not feet. Decline means zero movement. Reject invalid answers without charging or advancing. All normal crossing rules still fire. `attach` creates an independent effect instance with a stable ID, feature, owner and source; replay restores that exact instance. Item `.definition` reads the shared definition ID, not the instance ID.
+
+### Multiple targets and persistent effects
+
+[Spell cases and proposed contracts](spells.md) introduce bounded `for_each` with optional `collect`, validated entity lists, and named effect slots with captured values. These extend the existing command and effect model. There is no engine `spell` type, casting phase, spellbook or spell-level table. The courtyard and gatehouse are independent examples: a command in one file cannot silently subscribe to an event in another.
 
 ## Boundary to the host
 

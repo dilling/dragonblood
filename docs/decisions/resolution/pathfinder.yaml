@@ -29,6 +29,9 @@ fields:
   unarmed_damage: dice
   attacks: counter
   flourish: counter
+  prepared_fireballs: counter
+  spell_dc: integer
+  reflex: integer
 
 derived:
   sword_proficiency: "self.level + if('sword_mastery' in self.traits, 6, 4)"
@@ -150,6 +153,54 @@ commands:
     result:
       rank: max(0, min(3, base + shift))
 
+  # Rank 3, prepared. The selected point is a grid intersection, not a creature.
+  fireball:
+    label: Fireball
+    inputs: {origin: corner}
+    requires: >
+      self == turn and self.hp > 0 and self.actions >= 2
+      and self.prepared_fireballs > 0 and distance(origin, self, 'alternating') <= 100
+    resolve:
+      - spend: self.actions
+        amount: 2
+      - spend: self.prepared_fireballs
+        amount: 1
+      - roll: 6d6
+        as: blast
+      - for_each: entities
+        as: target
+        where: has(target.hp) and distance(origin, target, 'alternating') <= 4
+        resolve:
+          - call: basic_reflex
+            with: {subject: target, dc: self.spell_dc, amount: blast.total}
+            as: save
+        collect:
+          as: hits
+          values: {target: target, amount: save.damage}
+      - for_each: hits
+        as: hit
+        resolve:
+          - set: hit.target.hp
+            value: max(0, hit.target.hp - hit.amount)
+
+  basic_reflex:
+    inputs: {subject: entity, dc: integer, amount: counter}
+    resolve:
+      - roll: d20
+        roller: subject
+        bonuses: {reflex: subject.reflex}
+        as: save
+      - call: degree
+        with: {total: save.total, face: save.face, dc: dc}
+        as: outcome
+      - record: reflex_resolved
+        values: {subject: subject, degree: outcome.rank}
+    result:
+      damage: >
+        if(outcome.rank == 3, 0,
+          if(outcome.rank == 2, max(1, floor(amount / 2)),
+            if(outcome.rank == 1, amount, amount * 2)))
+
   step:
     label: Step
     inputs: {route: path}
@@ -216,6 +267,15 @@ example:
   turn: runner
   entities:
     gm: {grants: [begin_round, begin_turn]}
+    mage:
+      position: [12, 0]
+      grants: [fireball]
+      prepared_fireballs: 1
+      spell_dc: 21
+      actions: 0
+      hp: 42
+      ac: 20
+      reflex: 9
     runner:
       traits: [character]
       position: [1, 0]
@@ -227,6 +287,7 @@ example:
       speed: 25
       hp: 65
       ac: 23
+      reflex: 10
     sentry:
       traits: [character, fighter, sword_mastery, vicious_swing]
       level: 5
@@ -235,6 +296,7 @@ example:
       equipped: {main_hand: greatsword}
       hp: 60
       ac: 22
+      reflex: 11
       speed: 25
       strength_mod: 4
       unarmed_damage: 1d4
