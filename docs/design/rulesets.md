@@ -40,6 +40,26 @@ bindings against actual entities before use. Report source pointer, bad value,
 expected type or reference and reason. Never activate a partially valid game.
 Map order does not decide priority; sequences express ordered operations.
 
+## Lifecycle questions
+
+**Open design probes**, not automatic engine behavior. The [historical comparison](../decisions/resolution/evidence.md#capability-audit)
+exposes distinctions hidden by a fixture with a fixed board and a manually chosen turn.
+
+* **Time:** remove the active participant immediately before round wrap. Who
+  acts next, which effects expire and which resources refresh exactly once?
+  Distinguish leaving combat from simply advancing a cursor.
+* **Status:** two actors reach zero HP, but the game makes one unconscious and
+  one dead. Healing is not necessarily resurrection. Define status changes in
+  rules and preserve their facts rather than inferring status from a field name.
+* **Location:** if multiple scenes are supported, identical coordinates in
+  different scenes must not imply adjacency. Specify how a transfer affects
+  pending movement and whether a token can occupy more than one scene.
+* **Policy:** a game may forbid ordinary attacks out of turn but permit a
+  delegated reaction strike. Identify which constraint applies to the root,
+  which to every invocation and which context crosses a call. A later ordinary
+  attack must not inherit the reaction exception. A caller-supplied label cannot
+  confer authority.
+
 **Open.** External format standardization, authoring across files and forward
 compatibility. The [format 1 reference](../decisions/resolution/README.md) is
 proposed syntax, not a frozen interchange schema.

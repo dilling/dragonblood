@@ -1,0 +1,59 @@
+# Worked vectors for the agreed trial, not definitions or a runner. Labels are visible choices;
+# only the test observer knows expected identities and state. Fresh game per case.
+equipment:
+  # Reduced demonstration, not the published D&D damage rules.
+  setup:
+    branna:
+      traits: [character]
+      inventory: [greatsword, flail]
+      equipped: {main_hand: greatsword}
+      attacks: 2
+    guard:
+      inventory: [greatsword]
+      equipped: {main_hand: greatsword}
+      hp: 30
+  # Character grants Unarmed Attack, Equip and Stow. Only attacks cost a use.
+  # Each weapon grants its own attack bound to the equipped copy. Attacks
+  # here take one entity input and deal the indicated die with no hit check.
+  damage: {greatsword: d12, flail: d8, unarmed: d4}
+  steps:
+    - select: Greatsword Attack
+      choose: Guard
+      draws: [9]
+      expect: {guard_hp: 21, attacks: 1, main_hand: greatsword}
+    - select: Stow
+      expect: {guard_hp: 21, attacks: 1, main_hand: null}
+      absent: [Greatsword Attack, Flail Attack]
+      equip_choices: [Greatsword, Flail]
+    - select: Equip
+      choose: Flail
+      expect: {guard_hp: 21, attacks: 1, main_hand: flail}
+      absent: [Greatsword Attack]
+    - select: Flail Attack
+      choose: Guard
+      draws: [5]
+      expect: {guard_hp: 16, attacks: 0, main_hand: flail}
+      disabled: [Flail Attack, Unarmed Attack]
+  # Check all boundaries including initialization. Disabled is not absent.
+  always_granted: [Unarmed Attack, Equip, Stow]
+  independent_probe:
+    # From fresh state with the sword still equipped.
+    select: Unarmed Attack
+    choose: Guard
+    draws: [3]
+    expect: {guard_hp: 27, attacks: 1, main_hand: greatsword}
+
+maintenance:
+  # No combat, items or trait progression. Both variants present the same labels.
+  # Vent pressure spends one crew use and reduces the selected tank's pressure by one.
+  setup:
+    crew: {uses: 1}
+    coolant: {pressure: 3}
+  declarations:
+    - {command: vent, inputs: {tank: entity}}
+    - {command: release, inputs: {vessel: entity}}
+  steps:
+    - select: Vent pressure
+      choose: Coolant
+      expect: {pressure: 2, uses: 0}
+      disabled: [Vent pressure]

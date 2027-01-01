@@ -34,5 +34,21 @@ case, change shared greatsword damage from 2d6 to 2d8. Both owners' next attacks
 use 2d8; prior rolls, ownership and instance effects remain unchanged. Undoing
 the [definition edit](definition-editing.md) restores the old rule.
 
-**Open.** How to author one pre-enchanted copy among duplicates, explicitly
+## Beyond a weapon swap
+
+**Proposed probes** from the [historical item comparison](../decisions/resolution/evidence.md#capability-audit).
+These are different reasons an item might matter:
+
+* A carried potion can supply a use without being equipped. Start with two;
+  one successful use leaves another. Using the last removes that source's
+  grant. A failed target check consumes neither the item nor its action cost.
+* A shield can change a derived defense without supplying an attack. Remove
+  the shield while a second, independent +2 bonus is active. Only the shield's
+  contribution should disappear. Undo should not attach two copies.
+* A full slot can prevent equipping another item without revoking ownership.
+  A rule allowing replacement must specify its costs and whether it is one
+  atomic transaction or two independent issuances.
+
+**Open.** Stack representation and splitting, when a spent item is destroyed,
+how to author one pre-enchanted copy among duplicates, explicitly
 detach an instance from a shared definition, and represent multi-slot equipment.
