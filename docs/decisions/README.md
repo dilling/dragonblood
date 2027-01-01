@@ -5,6 +5,7 @@ sources explain why the design has its shape. They are not a task list.
 
 | User direction | Consequence |
 |---|---|
+| [Direct calls inherit invocation labels](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274394795) | [Scoped propagation](../design/commands.md#label-propagation) replaces [proposed explicit forwarding](https://github.com/dilling/dragonblood/blob/97002c5/docs/design/commands.md#invocation-context-and-costs). Wrappers need not repeat labels; handler isolation and restoration on return prevent leakage. |
 | [Distinguish delegation from handlers](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274365018) | [Observing a trigger](../design/triggers-and-reactions.md#observing-a-command-is-not-calling-it) does not automatically label the handler's work. Sharing an undo boundary is independent of label propagation. |
 | [Require composition before accepting discovery](https://github.com/dilling/dragonblood/issues/29#issuecomment-8274168591) | The [mixed Gatehouse proof](../design/commands.md#discovery-must-compose-with-existing-commands) supplements the isolated trial. Passing both suites missed a split between discoverable and composable commands. |
 | [Resolve costs where they matter](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274075836) | [Invocation context](../design/commands.md#invocation-context-and-costs) describes circumstances, not costs. This replaces the [payment selector proposal](resolution/evidence.md#where-attack-costs-belong). |
