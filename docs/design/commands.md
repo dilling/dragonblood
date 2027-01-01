@@ -29,7 +29,7 @@ greatsword_attack:
 
 In [Gatehouse](../decisions/resolution/encounter.yaml) the equipped item supplies
 `weapon`. The actor sees `greatsword_attack()`; the caller cannot substitute another
-weapon. `attack` manages target selection and payment, `strike` resolves an attempt,
+weapon. `attack` manages target selection and costs, `strike` resolves an attempt,
 and `damage` can also be granted directly to the GM. Composition is delegation,
 not inheritance. Optional `weapon` on `attack` allows a deliberate unarmed attack.
 
@@ -46,7 +46,7 @@ for a second target. Each attack selects its own grant, source, arguments
 and target against current state. The sword's dice never need to become the
 flail's dice inside a running command.
 
-**Proposed payment example.** In [Gatehouse](../decisions/resolution/encounter.yaml),
+**Proposed cost example.** In [Gatehouse](../decisions/resolution/encounter.yaml),
 spending an Action on an attack with Extra Attack leaves one attack-only
 credit, hit or miss. A subsequent attack spends that credit first and cannot
 generate another from it. It buys neither Magic nor movement. An opportunity
@@ -84,14 +84,21 @@ even when discovery could not predict a dynamic prerequisite. See [resolution](r
 **Open.** Presentation of several grants with indistinguishable labels and different
 sources. Source identity cannot be discarded to resolve that ambiguity.
 
-## Paying for the same attack in different circumstances
+## Invocation context and costs
 
-**Proposal.** Decide how an attack is funded at the shared `attack` command,
-not by searching the execution tree for spends. In [Gatehouse](../decisions/resolution/encounter.yaml)
+**[Agreed direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274075836).**
+Describe what happened and resolve its implications where they matter.
+`opportunity` describes why this attack is happening. It does not name a
+resource or instruct the engine to substitute one cost for another. A rule
+can use the same fact to determine costs, advantage or other consequences.
+In [Gatehouse](../decisions/resolution/encounter.yaml)
 the named attacks already converge there. `strike` resolves the attempt. It
 does not decide whether the actor was entitled to make one.
 
-Factor the existing turn check and payment sequence into `pay_turn_attack`.
+**Proposed notation.** `command.tags` describes the definition (e.g. melee);
+`context.labels` describes this invocation (e.g. opportunity). Neither is the
+display `label`. Use the ordinary expression language to test membership.
+Factor the existing turn check and spends into `use_turn_attack`.
 Keep its priority (follow-up, Surge, ordinary Action) and create follow-up
 credit only when starting a qualifying Attack action. The alternative below
 uses the same command primitives. This is a sketch of the relevant branches,
@@ -101,41 +108,41 @@ not a replacement fixture.
 attack:
   requires: self.hp > 0 and adjacent(self, target)
   resolve:
-    - if: "payment == 'opportunity'"
+    - if: "'opportunity' in context.labels"
       then:
-        - call: pay_reaction
+        - spend: self.reactions
+          amount: 1
       else:
-        - call: pay_turn_attack
+        - call: use_turn_attack
           with: {extra: extra}
     - call: strike
       with: {target: target, weapon: weapon}
-
-pay_reaction:
-  requires: self.reactions > 0
-  resolve:
-    - spend: self.reactions
-      amount: 1
 ```
 
 Shown for an armed attack. Retain source and target checks; unarmed omits
-`weapon`. Resolve target choice before payment. The ordinary turn restriction
-belongs to `pay_turn_attack`, not the wrapper or the shared legality check.
+`weapon`. Resolve target choice before spending. The ordinary turn restriction
+belongs to `use_turn_attack`, not the wrapper or the shared legality check.
 Keep `extra` as the feature-adjusted default on `attack`. No reaction can
-generate or consume that credit. A miss still costs the selected payment.
+generate or consume that credit. A miss still consumes the resource.
 
-**The new part is a trusted binding, not a cost override.** In this example
-`payment` is closed to `turn` (ordinary entry) and `opportunity` (only via
-the [offer](triggers-and-reactions.md#choosing-an-attack-for-a-reaction)).
-Reject unknown modes before branching. Never accept a caller-supplied mode,
-command name to execute, or cost list. The selected grant keeps its bound
-source and dice. A wrapper must explicitly pass the offer's mode and fixed
-target to one shared attack. No ambient reaction flag flows to later calls,
-triggered attacks or another actor. Incompatible grants are not candidates.
+**Scope proposal.** The [offer](triggers-and-reactions.md#choosing-an-attack-for-a-reaction)
+supplies `opportunity` and fixes the mover as target. The chosen grant retains
+its own source and dice. Forward that context through the wrapper to the shared
+attack. A `before: attack` feature can inspect the same labels without knowing
+what was spent. An unrelated triggered attack, even inside the same Move,
+does not inherit them. A client cannot add labels to change eligibility.
+
+**Discriminating check.** Give a defender a trait that waives the reaction
+cost of an opportunity attack. The attack is still an opportunity attack.
+Conversely, a different reaction that spends the same resource must not
+trigger an opportunity-only bonus. For the waiver, change both the offer's
+affordability check and the spend, preferably using one shared expression.
+Never infer the circumstance from a debit.
 
 | Case | What must happen |
 |---|---|
-| Hypothetical charged blade costs one charge per attempt | Put the charge outside the funding branch. A reaction still needs a charge. With none, exclude the blade but retain a legal unarmed choice. |
-| A special grant permits an attempt without an Action | Its explicitly authorized branch can omit a spend. It does not erase the blade charge. A truly costless command needs no payment branch at all. |
+| Hypothetical charged blade costs one charge per attempt | Put the charge outside the action/reaction branch. A reaction still needs a charge. With none, exclude the blade but retain a legal unarmed choice. |
+| A special grant permits an attempt without an Action | Its explicitly authorized branch can omit a spend. It does not erase the blade charge. A truly costless command needs no cost branch at all. |
 | [Fireball](../decisions/resolution/magic.yaml) | An alternative to spending the Action would not waive either the spell slot or per-turn slot allowance. Waiving either needs its own explicit rule. |
 | [Vicious Swing](../decisions/resolution/pathfinder.yaml) | Sharing `strike` does not opt this two-action, one-flourish activity into an offer for a single Strike. Do not discover attacks by walking descendants. |
 
@@ -143,7 +150,7 @@ triggered attacks or another actor. Incompatible grants are not candidates.
 against the same working state. For known costs on the same balance, check
 their combined demand before drawing. Never execute arbitrary effects to
 populate a menu. If a later choice determines a cost, surface the unresolved
-condition. Revalidate before commitment; failed payment cannot leave a partial
+condition. Revalidate before commitment; a failed spend cannot leave a partial
 debit. A declined offer spends nothing. Trace which branch ran; replay the
 concrete debits, not the branch. Undoing Move restores the reaction and any
 charge together.
