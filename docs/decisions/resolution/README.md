@@ -11,7 +11,7 @@ Start with [the gatehouse encounter](encounter.yaml). Branna has the `character`
 | [D&D spell interaction](magic.yaml) and [Pathfinder Fireball](pathfinder.yaml) | [Compare two rulesets](spells.md) | Each caster supplies a point, not a list of victims. Save outcomes and costs differ. |
 | [Progression cases](progression.md) | Compare Fighter 1, 2 and 5 with an exhausted Fighter 5 | Action Surge is absent at 1, granted at 2 and still granted but disabled when spent. |
 | [Gatehouse](encounter.yaml) | Remove `champion` from Branna, then unequip her sword | First lose Improved Critical and its associated movement, then lose Greatsword Attack. Unarmed Attack remains. |
-| [Turn cases](turn-cases.yaml) | Follow the first two sequences side by side | The first finishes with a flail hit. In the second a reaction stops Branna before she draws it. Both undo as one Attack. |
+| [Turn cases](turn-cases.yaml) | Follow the first two sequences side by side | Undo the flail hit or interrupted Move. Neither reverses the sword hit. |
 | [Pathfinder](pathfinder.yaml) and [D&D](encounter.yaml) | Move from `[1,0]` to `[1,1]` | Same displacement. Stride can provoke; Step and ordinary D&D movement here do not. |
 | [Percentile](percentile.yaml) and [live edit](edit.yaml) | Give the crew +5 on future repairs | Change a rule and initialize a field without reinterpreting any prior roll. |
 
@@ -32,7 +32,7 @@ The YAML is authored input, not a dump of resolved runtime state. At game initia
 | `gm` | `begin_turn(actor)`, `strength_check(subject, dc)`, `damage(target, amount)`, `rest(subject, long_rest)` |
 | `guard` | `move(route)`, `unarmed_attack()`, `greatsword_attack()` from the guard's greatsword; disabled out of turn |
 | `scout` | `move(route)`, `unarmed_attack()`, `test_balance()`; disabled out of turn |
-| `branna` | `move(route)`, `unarmed_attack()` from `character`; `action_surge()`, `use_second_wind()` from `fighter`; `greatsword_attack()` from her greatsword |
+| `branna` | `move(route)`, `unarmed_attack()` from `character`; `action_surge()`, `use_second_wind()` from `fighter`; `greatsword_attack()` from her greatsword; personal `swap_weapon(replacement)` initially disabled |
 
 Carrying a flail does not expose Flail Attack. Equipping it instead of the greatsword replaces only the weapon grant. Spending the action can **disable** both attacks without **removing** either grant. Follow delegated prerequisites during discovery when statically bound: both attack commands call `attack`, and neither grants a free second action. `attack` and `strike` themselves have no direct grant.
 
@@ -118,9 +118,15 @@ The engine assigns stable instance IDs once and records the starting bindings. R
 
 `call: strike` delegates ruleset behavior even when the actor has no Strike grant. `offer: move` instead asks whether the actor wants to exercise an **existing grant**. The distinction prevents Attack from conferring free movement or a new power. An offer names one fixed command; never accept an arbitrary command tree from a client. Resolve current eligible grants from the staged state, skip if none, and present source selection only if ambiguous. One bounded offer accepts one invocation or decline. Revalidate submissions, including movement budget and route, before continuing. Invalid answers leave the same prompt open. Include offers in cycle and operation-limit checks.
 
-In [Attack](encounter.yaml), the first strike spends one available action. After it, the actor may stow the first weapon. Before the next target is chosen, offer ordinary Move. Apply all crossings and reactions, then recompute eligibility. No living attacker or reachable target ends the repeat normally. `while` on a repeat is checked before each iteration. `choose` from inventory returns owned instance references, not template names. `unequip` empties the specified slot without removing ownership; `equip` requires a still-owned, unequipped item and an empty slot. Record each equipment change and immediately recompute grants. Never silently draw the original weapon again.
+In [Gatehouse](encounter.yaml), Extra Attack is **not** an offer or repeat.
+Issue each attack, weapon swap or ordinary Move separately. In [the cases](turn-cases.yaml)
+each `steps` entry commits a root; each `undo_steps` entry reverses one.
+Swap stows the current item without losing ownership and equips the selected
+owned copy atomically. Rediscover grants after each root.
 
-This is one **issued** command. Stopping at a choice preserves completed steps, including stowing. A suspended prompt is not an invitation to send an unrelated root command. Reloading restores the current actor, equipment, remaining choices and prior draws. Undo restores the entire pre-Attack state, including the guard's reaction. The host may cancel a suspended root as a recovery operation, not as a normal player choice to erase a bad roll.
+A suspended prompt still belongs to its root. Reloading mid-Move restores the
+pending reaction and prior draws. Undo Move includes the reaction, not the
+preceding attack. A host recovery cancellation is not a player reroll.
 
 ## Resolution contract
 
@@ -159,7 +165,7 @@ Edit activation records the complete resulting definition and concrete migration
 | GM check, Branna, DC 15, d20 = 8 | Total 12. An answer as `gm` fails without consuming Branna's prompt. Decline → 12, three uses. Accept +2 → 14, three uses. Accept +3 → 15, two uses. A natural 11 needs no prompt. Reload mid-prompt must not redraw. |
 | Shared Branna: two answers with distinct request IDs to the same Tactical Mind prompt | Exactly one decision, at most one extra die and one expenditure. The other answer is stale. Test with actor IDs alone. |
 | Host integration: two GMs, then revoke one while a prompt is pending | Either can initially act as `gm` or `branna`; host blocks the revoked person's next request. The other may answer as `branna` without reissuing the check. No rules edit or replay needed. |
-| Attack guard then scout; decline optional features; faces 19 and 6; damage dice 1,2,3,4 then 3,3 | One action spent. Guard loses 14 (four dice +4), scout loses 10 (13 hits). Undo restores both and the action. Without Champion the 19 hits but only two damage dice roll. Direct `strike` rejected. |
+| Issue attacks against guard then scout; decline optional features; faces 19 and 6; damage dice 1,2,3,4 then 3,3 | One action spent. Guard loses 14 (four dice +4), scout loses 10 (13 hits). Undo restores scout and attack credit; undo again restores guard and action. Without Champion the 19 hits but only two damage dice roll. Direct `strike` rejected. |
 | GM begins scout turn, scout tests balance, GM begins Branna turn | Advantage and disadvantage cancel to one die, +1. Only `venom_1` expires; on scout's next turn take higher of two +1. Undoing the triggering turn command restores the instance. |
 | PF runner or Branna `[1,0] → [1,1] → [2,1] → [3,1]` | PF Stride offers on first exit only, costs one action. Step accepts only the first crossing as its own route, no offer. D&D offers on second exit only. Accept with guard face 15 (+4) and damage dice 3,4 (+2): Branna loses 9 HP, guard spends a reaction but no action. Plate stops the third crossing; movement left 20. Undo Move restores HP, 30 movement, starting position, reaction and mobility together. |
 | Jo switches from GM to guard and reuses the GM damage grant | Rejected, no facts. A successful guard strike may still call the identical damage definition. A stale grant after unequipping also fails. |

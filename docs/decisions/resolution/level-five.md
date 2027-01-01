@@ -4,7 +4,7 @@ Draft 9 · 2026-12-31 · [#1](https://github.com/dilling/dragonblood/issues/1) �
 
 [Progression cases](progression.md) distinguish automatic gains from build choices and current resource balances.
 
-Read [Branna](encounter.yaml) and [the sentry](pathfinder.yaml) side by side. Both swing greatswords. One command can buy **two attacks for one action**, **one attack for two actions**, or **one attack for a reaction**. Counting command calls cannot determine costs, number of rolls or how many attacks count toward a penalty. Each ruleset makes those decisions at the call site. The engine supplies neither an Attack action nor a d20 success rule.
+Read [Branna](encounter.yaml) and [the sentry](pathfinder.yaml) side by side. Both swing greatswords. Compare **two separately issued attacks for one action**, **one attack for two actions**, or **one attack for a reaction**. Counting command calls cannot determine costs, number of rolls or how many attacks count toward a penalty. Each ruleset makes those decisions at the call site. The engine supplies neither an Attack action nor a d20 success rule.
 
 ## Why bring back named rolls?
 
@@ -65,11 +65,11 @@ Use fresh setups unless a sequence is specified. Decline unrelated options. Thes
 
 ## What the second pass changed
 
-**Interleaving:** use [the first two turn cases](turn-cases.yaml) to compare a successful change of weapon against an interrupted route. The 2024 Attack rule permits one equip **or** unequip per attack. Stowing after the first and drawing before the second uses two distinct opportunities. A single free swap before either attack would overgrant. Branna can also keep her sword and only move. An accepted Move stays under the issued Attack for undo. The alternative, an outstanding attack entitlement across independent commands, would allow the movement to be undone separately.
+**Interleaving:** compare [the first two turn cases](turn-cases.yaml). Each attack, Swap and Move is [independently issued](../../design/commands.md#extra-attack-is-a-separate-issuance). The simplified swap permits one exchange after an armed attack with a follow-up available. It approximates stowing after one attack and drawing before another. **Open:** the 2024 rule allows one equip or unequip per attack; this probe does not enforce exact timing if Branna swaps and never attacks again. Do not infer unrestricted swaps or require the second attack to complete the first.
 
 **Intrinsic versus equipped commands:** the `character` trait grants Unarmed Attack at all times, not only after a weapon disappears. Equipping a greatsword adds Greatsword Attack. Drawing for the first weapon attack remains a separate equipment question, not a prerequisite for an unarmed strike.
 
-* [D&D Unarmed Strike](https://www.dndbeyond.com/sources/dnd/br-2024/rules-glossary#UnarmedStrike): damage option only. Branna attacks at +7, deals 5 without rolling weapon dice and can use Extra Attack. No Graze or Savage Attacker. Grapple, Shove and mixing weapons with unarmed strikes within one Attack remain outside this example.
+* [D&D Unarmed Strike](https://www.dndbeyond.com/sources/dnd/br-2024/rules-glossary#UnarmedStrike): damage option only. Branna attacks at +7, deals 5 without rolling weapon dice and can use Extra Attack. No Graze or Savage Attacker. Try an independently issued unarmed follow-up with the sword still equipped. Grapple and Shove remain outside this example.
 * [PF unarmed attacks](https://2e.aonprd.com/Rules.aspx?ID=2191) use [fist statistics](https://2e.aonprd.com/Weapons.aspx?ID=356) for a kick here. The level-five sentry is expert with unarmed attacks (+9), not master from sword proficiency. After a sword Strike, an unarmed Strike uses +4 Strength +9 proficiency −4 agile penalty = +9. Against AC 23, face 14 hits for d4+4. A third greatsword Strike uses −10. No sword specialization on an unarmed critical. Nonlethal knockout, Dexterity selection and unarmed reaction choices aren't modeled.
 
 **Sap:** after `change_weapon`, begin the guard's turn and strike Branna. On faces `[18,4]`, keep 4, add 4 and miss AC 17. The next Strike has no Sap. Instead, begin Branna's turn before the guard attacks: the effect expires unused. A check against the guard, a miss with the flail or a different actor's attack must not consume or create Sap. Undo the triggering command to restore the exact instance.

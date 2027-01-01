@@ -35,9 +35,47 @@ not inheritance. Optional `weapon` on `attack` allows a deliberate unarmed attac
 
 **Boundary example.** Attack → Move → Attack issued separately means three undo
 units, [as explicitly distinguished here](https://github.com/dilling/dragonblood/issues/1#issuecomment-8271634479).
-An Attack that offers Move between strikes in the [alternate turn cases](../decisions/resolution/turn-cases.yaml)
-is one unit. In both, a guard's triggered strike is nested. The command tree, not
-the number of actor changes or dice rolls, determines grouping.
+A guard's triggered strike remains nested under Move.
+
+## Extra Attack is a separate issuance
+
+**[Agreed](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273913651).**
+Greatsword Attack → Swap Weapon → Flail Attack are three roots. The first
+attack finishes even if Branna never issues another command. Nothing waits
+for a second target. Each attack selects its own grant, source, arguments
+and target against current state. The sword's dice never need to become the
+flail's dice inside a running command.
+
+**Proposed payment example.** In [Gatehouse](../decisions/resolution/encounter.yaml),
+spending an Action on an attack with Extra Attack leaves one attack-only
+credit, hit or miss. A subsequent attack spends that credit first and cannot
+generate another from it. It buys neither Magic nor movement. A reaction
+calls `strike` directly and touches neither balance. The credit is usable
+only on that turn; clear it on next turn entry. Replay restores the balance
+from facts, not a pending command or the number of prior strikes.
+
+In the [turn cases](../decisions/resolution/turn-cases.yaml), undo Flail Attack:
+restore the credit and remove Sap, leaving the flail equipped. Undo Swap:
+restore the sword, not the guard's lost HP. Undo Greatsword Attack: restore HP
+and the Action. A rejected second attack must leave both earlier roots intact.
+The limited swap rule is illustrative, not a universal free equipment change.
+
+**Argument-passing alternative under investigation.** Instead of reading
+`weapon.damage` in the shared roll, an equipped grant could bind both the
+source and the dice for just this invocation:
+
+```yaml
+grants:
+  - command: greatsword_attack
+    with: {weapon: source, damage: 2d6}
+```
+
+Forward the typed dice value through the calls that need it. Neither argument
+is supplied by the player. A later flail grant binds `1d8` independently.
+The open question is reuse **outside** ordinary attacks: the guard's reaction
+calls `strike` without going through this grant. It needs the same damage
+definition without a second hardcoded dice literal. Gatehouse retains the
+item lookup for comparison; this is not a decision to require item schemas.
 
 **Failure checks.** Reject direct `strike`, forged defaults, extra or missing
 inputs, a stale item grant and recursive definitions. Revalidate delegated calls

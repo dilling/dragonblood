@@ -24,12 +24,13 @@ Reject an unknown definition, nonexistent copy or conflicting slot assignment.
 
 Possession alone does not confer the equipped grant. `with: {weapon: source}`
 binds the granting item; the caller cannot supply the guard's sword. An old grant
-becomes stale when the item is stowed. That does not cancel an already accepted
-Attack; validate the actual item again at each strike. The game decides when
+becomes stale when the item is stowed. A [subsequent attack](commands.md#extra-attack-is-a-separate-issuance)
+uses a fresh grant, not arguments retained from a prior attack. The game decides when
 changing equipment is legal and what it costs.
 
 **Verification.** In [change_weapon](../decisions/resolution/turn-cases.yaml),
-undo restores the original hand, resources and effects together. In a separate
+undoing the flail hit leaves the flail equipped. Undoing the swap restores
+the sword without reversing the earlier sword hit. In a separate
 case, change shared greatsword damage from 2d6 to 2d8. Both owners' next attacks
 use 2d8; prior rolls, ownership and instance effects remain unchanged. Undoing
 the [definition edit](definition-editing.md) restores the old rule.
