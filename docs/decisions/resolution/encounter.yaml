@@ -533,6 +533,8 @@ features:
       - at_most: args.critical_at
         value: 19
 
+  # Earlier fixed-weapon probe only. Superseded for attack selection by
+  # docs/design/triggers-and-reactions.md#choosing-an-attack-for-a-reaction.
   opportunity_attack:
     before: entity_moved
     when: >

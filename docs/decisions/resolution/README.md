@@ -116,6 +116,11 @@ The engine assigns stable instance IDs once and records the starting bindings. R
 
 ### A command inside a command
 
+The fixed offer below is the simplest case. A [filtered offer](../../design/triggers-and-reactions.md#choosing-an-attack-for-a-reaction)
+instead selects among the current owner's grants. This supersedes Gatehouse's
+fixed sword reaction for attack selection; the old trace still illustrates
+the sword outcome, not the full choice set.
+
 `call: strike` delegates ruleset behavior even when the actor has no Strike grant. `offer: move` instead asks whether the actor wants to exercise an **existing grant**. The distinction prevents Attack from conferring free movement or a new power. An offer names one fixed command; never accept an arbitrary command tree from a client. Resolve current eligible grants from the staged state, skip if none, and present source selection only if ambiguous. One bounded offer accepts one invocation or decline. Revalidate submissions, including movement budget and route, before continuing. Invalid answers leave the same prompt open. Include offers in cycle and operation-limit checks.
 
 In [Gatehouse](encounter.yaml), Extra Attack is **not** an offer or repeat.
