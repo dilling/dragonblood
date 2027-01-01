@@ -235,18 +235,20 @@ Separate *what can be named here* from *what can succeed now*.
 The author chooses which conditions define the argument and which block execution.
 This is not a static versus dynamic distinction: ownership can change too.
 Use the same expressions in both places. Illustrative command excerpt for a
-game where bows can target creatures and the maximum range is six cells:
+game where bows can target creatures and the grant binds `reach: 6`:
 
 ```yaml
 shoot:
   inputs:
+    reach: counter
     target:
       type: entity
       where: "'creature' in candidate.traits and candidate != self"
   requires:
-    - check: distance(self, target) <= 6
+    - check: distance(self, target) <= reach
       reason: out_of_range
-      details: {distance: "distance(self, target)", maximum: 6, unit: "'cells'"}
+      argument: target
+      details: {distance: "distance(self, target)", maximum: reach, unit: "'cells'"}
 ```
 
 `where` refines the `entity` shorthand, not a new engine type. Only consider
@@ -313,11 +315,79 @@ accepted. Change the Raider's distance to 6: both projections now allow both
 creatures. For [Triage](../decisions/resolution/triage.yaml), expose `patient`
 but not the grant-bound `amount`. Never infer a patient from HP alone.
 
-**Open:** exact spelling, how to present multiple reasons, and how to narrow
+**Open:** exact spelling, [how to present multiple reasons](#explaining-a-blocked-command), and how to narrow
 dependent arguments. If `target` depends on a selected `weapon`, independent
 enums can admit impossible pairs. Prefer staged choices or valid combinations,
 not a claim that the Cartesian product is ready. This is product design,
 not an additional requirement for the reduced native demonstration.
+
+## Explaining a blocked command
+
+**Proposal.** Keep `requires` as a single boolean expression when a generic
+explanation suffices. If authors need distinct explanations, allow an ordered
+list. Each entry is either a boolean expression or a `check` with a literal
+`reason` code and optional `message`, `argument` and `details`. The list
+means short-circuit `and`, not a new expression language.
+
+```yaml
+requires: self == turn
+```
+
+```yaml
+requires:
+  - check: self.arrows > 0
+    reason: no_arrows
+    message: You have no arrows left.
+  - check: distance(self, target) <= reach
+    reason: out_of_range
+    argument: target
+    message: That target is beyond your bow's range.
+    details: {distance: "distance(self, target)", maximum: reach, unit: "'cells'"}
+```
+
+Here the bow grant binds `reach: 6`. The same value drives the comparison
+and explanation. `argument` names a declared input; the engine supplies its
+bound reference. Omit it for a command-wide reason such as `no_arrows`.
+`message` is optional literal fallback text, not an interpolated formula.
+`details` values use ordinary expressions. A host can localize by ruleset
+and reason, use the supplied text or fall back to “Shoot is unavailable.”
+An unannotated false expression yields `prerequisite_failed`. Neither host
+nor model should infer a cause by parsing the predicate.
+
+**First failure wins.** Check the actor's authority, revision and argument
+domain before explaining a specific submission. For a valid selection, use
+the same pure checks in discovery and issuance. Stop at the first false check
+and evaluate only its details. If a required binding is not yet known during
+discovery, leave the dependent result unresolved rather than claiming success.
+For a delegated prerequisite, preserve the actual failing reason; do not
+require a second copy of its predicate on the wrapper.
+
+| Situation | Expected observation |
+|---|---|
+| No arrows, Raider 9 cells away | `no_arrows` for the command. No range calculation is needed. |
+| One arrow, same Raider | `out_of_range` for `target: raider`, distance 9, maximum 6. The arrow remains. |
+| One arrow, Scout at 6 | Ready. Discovery neither spends nor rolls. |
+| Stale selection, unknown or undisclosed target | Reject the request without revealing a target-specific blocker. |
+| Broken expression or invalid detail binding | A rules error, not a player mistake. Reject invalid declarations before activation; abort staged work on runtime failure. |
+
+This also matters for [Triage](expressions.md#worked-example-triage):
+
+```yaml
+requires:
+  - self.supplies > 0 and amount > 0
+  - check: has(patient.hp) and has(patient.max_hp)
+    reason: missing_health_record
+  - check: patient.hp < patient.max_hp / 2
+    reason: not_below_half
+```
+
+The dummy lacks `max_hp`. Reporting every failing expression would try to
+read the very field the guard found missing. A separate list of independent
+advisories could be useful later, but must not change prerequisite semantics.
+Check names and types even in skipped branches. A blocked attempt consumes
+nothing and creates no gameplay facts or undo boundary. Only expose details
+safe for the recipient; if the cause is private, give a generic explanation
+instead of forwarding internal diagnostics.
 
 ## Discovery round trip
 
