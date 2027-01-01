@@ -41,6 +41,8 @@ priv enum Body {
 pub struct Game {
     priv entities: Vec<Entity>,
     priv commands: Map<str, Command>,
+    priv past: Vec<Checkpoint>,
+    priv future: Vec<Checkpoint>,
 }
 
 @derive(Eq, Show)
@@ -50,6 +52,7 @@ pub struct Roll { label: str, sides: u64, face: u64, bonus: u64, total: u64 }
 pub struct Change { entity: str, field: str, before: u64, after: u64 }
 
 /// Facts produced by one successful issue, in execution order within each list.
+@derive(Eq, Show)
 pub struct Receipt {
     rolls: Vec<Roll>,
     changes: Vec<Change>,
@@ -133,7 +136,7 @@ priv fn check_actor(game: Game, actor: str, command: str) -> u64 fails { Error }
 }
 
 /// Draws are faces in execution order; unused draws are ignored.
-/// Failed commands leave the game untouched.
+/// Failed commands leave the game untouched, including its history.
 pub fn Game.issue(mut game: Game, actor: str, command: str, target: str, draws: [u64]) -> Receipt fails { Error } {
     let from_index = check_actor(game, actor, command)?
     let to_index = entity_index(game, target)?
@@ -142,6 +145,6 @@ pub fn Game.issue(mut game: Game, actor: str, command: str, target: str, draws: 
     let staged = game.entities.clone()
     let receipt = empty_receipt()
     resolve(steps, mut staged, from_index, to_index, draws, 0, mut receipt)?
-    game.entities = move staged
+    commit_issue(mut game, move staged, receipt)
     receipt
 }
