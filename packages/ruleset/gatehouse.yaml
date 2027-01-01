@@ -1,7 +1,11 @@
-# Reduced Gatehouse: independently issue Attack, Move, and Attack.
+# Reduced Gatehouse: direct, trait, and equipment grants share one catalog.
 entities:
   branna:
+    label: Branna
     grants: [attack, move]
+    traits: [character]
+    inventory: [greatsword, flail]
+    equipped: {main_hand: greatsword}
     position: [1, 0]
     attacks: 2
     movement: 30
@@ -12,16 +16,21 @@ entities:
     damage_sides: 8
     damage_bonus: 4
   guard:
+    label: Guard
     features: [opportunity_attack]
+    inventory: [greatsword]
+    equipped: {main_hand: greatsword}
     position: [0, 0]
     hp: 30
     ac: 15
+    attacks: 1
     reach: 1
     reactions: 1
     hit_bonus: 4
     damage_sides: 6
     damage_bonus: 2
   scout:
+    label: Scout
     position: [0, 1]
     hp: 12
     ac: 13
@@ -31,8 +40,15 @@ entities:
     damage_sides: 10
     damage_bonus: 4
 
+traits:
+  character: [unarmed, equip, stow]
+items:
+  greatsword: {label: Greatsword, damage: d12, grants: [sword_attack]}
+  flail: {label: Flail, damage: d8, grants: [flail_attack]}
+
 commands:
   attack:
+    label: Attack
     requires: {hp: 1}
     resolve:
       - spend: self.attacks
@@ -46,16 +62,56 @@ commands:
         bonus: self.hit_bonus
       - if: hit.total >= target.ac
         then:
-          - roll: self.damage_sides
+          - roll: {weapon_or: self.damage_sides}
             as: damage
             bonus: self.damage_bonus
           - reduce: target.hp
             amount: damage.total
   move:
+    label: Move
+    inputs: {destinations: route}
     requires: {hp: 1}
     walk:
       spend: self.movement
       amount: 5
+  sword_attack:
+    label: Greatsword Attack
+    inputs: {opponent: entity}
+    requires: {hp: 1}
+    resolve:
+      - spend: self.attacks
+        amount: 1
+      - call: strike
+  flail_attack:
+    label: Flail Attack
+    inputs: {opponent: entity}
+    requires: {hp: 1}
+    resolve:
+      - spend: self.attacks
+        amount: 1
+      - call: strike
+  unarmed:
+    label: Unarmed Attack
+    inputs: {opponent: entity}
+    requires: {hp: 1}
+    resolve:
+      - spend: self.attacks
+        amount: 1
+      - call: unarmed_damage
+  unarmed_damage:
+    resolve:
+      - roll: d4
+        as: damage
+        bonus: 0
+      - reduce: target.hp
+        amount: damage.total
+  equip:
+    label: Equip
+    inputs: {item: item}
+    equip: main_hand
+  stow:
+    label: Stow
+    stow: main_hand
 
 features:
   opportunity_attack:

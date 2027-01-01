@@ -3,13 +3,16 @@
 ## Gatehouse
 
 [`gatehouse.yaml`](gatehouse.yaml) runs Attack → Move → Attack as three separate
-commands. The optional defender feature resolves within Move. This package owns
-the definition and behavioral tests; it is not a full ruleset or an
-implementation of the Draft 10 schema.
+commands in the original tests. The same definition and defender feature also
+run the [mixed discovery demonstration](mixed-gatehouse.md), including the
+weapon swap. This package owns the definition and behavioral tests; it is not
+a full ruleset or an implementation of the Draft 10 schema.
 
 The test reads the file in this package and passes its text to `engine.load`.
-Use `game.issue(actor, command, target, draws)` for a targeted command, and
-`game.issue_route(actor, command, route, draws, choose)` for a route command.
+Use `game.discover(actor)` and `game.submit_with_choices(request, draw, choose)`
+for both targeted and route commands. The M1 tests also cover the original
+direct actor-grant adapters `game.issue(actor, command, target, draws)` and
+`game.issue_route(actor, command, route, draws, choose)`.
 The route is a nonempty list of destination `engine.Square`s, excluding the
 starting square. Inspect state with `game.field(entity, field)` and
 `game.position(entity)`. Each successful issue returns its own receipt.
@@ -27,7 +30,7 @@ An error leaves the game untouched, but cannot undo a callback already made.
 
 ## Command history
 
-Each successful `issue` or `issue_route` creates one history step. `game.undo()`
+Each successful issuance creates one history step. `game.undo()`
 restores the state before the last applied command. `game.redo()` restores
 the next recorded result without re-running rules, requesting choices, or
 taking new die rolls. Both return `Option<engine.Receipt>` with the original
@@ -51,22 +54,26 @@ no history; there is no persistence or rewind within a command.
 
 ## Supported syntax for this slice
 
-- One YAML document with nonempty `entities` and `commands` maps and an optional
-  `features` map. Identifiers
+- One YAML document with nonempty `entities` and `commands` maps and optional
+  `features`, `traits` and `items` maps. Identifiers
   start with a lowercase ASCII letter and may also contain digits and
   underscores after it. Entity properties are unsigned integers, apart from
-  optional `grants` and `features` lists of IDs and `position: [x, y]` with
-  unsigned coordinates. The clear grid has eight neighbors per square (maximum
+  `label`, `grants`, `features`, `traits`, `inventory`, `equipped` and
+  `position: [x, y]` with unsigned coordinates. The clear grid has eight neighbors per square (maximum
   coordinate difference of one); there are no board bounds or occupancy rules.
-- Each command has a nonempty `resolve` list or a `walk` body. An actor can
-  issue only a command listed in its grants. Optional `requires` maps that
+- Each command has a nonempty `resolve` list, a `walk` body, or the bounded
+  Equip/Stow/reduction shorthand below. Labels are presentation only; when
+  omitted the identifier is displayed. An actor can issue only a command
+  granted by itself, an attached trait, or a currently equipped copy. Optional `requires` maps that
   actor's field names to inclusive minimums, e.g. `{hp: 1}`. For `resolve`,
   the two entity references are `self` (the actor) and `target` (the caller's
-  target).
+  target). The legacy positional target is discovered as a named `target`,
+  or the definition can declare a name with `inputs: {name: entity}`.
 - `walk` specifies `spend: self.field` and a positive `amount` per crossing.
   The engine checks the entire route for contiguity and sufficient starting
   balance before taking any steps or offering choices. It rechecks the
-  mover's requirements and balance after any before-crossing resolution.
+  mover's requirements and balance after any before-crossing resolution. The
+  route input name defaults to `route` or can be set with `inputs: {name: route}`.
 - A feature can subscribe `before: crossing`, independently of `walk`. Its
   `leaves_reach: self.field` reads the owner's reach in squares: the owner
   cannot be the mover, the origin must be at or inside reach, and the
@@ -75,16 +82,20 @@ no history; there is no persistence or rewind within a command.
   `resolve` list executes with `self` as owner and `target` as mover. Decline
   records the choice and skips that list. Competing eligible offers are
   unsupported.
-- `call: command_id` invokes a fixed `resolve` command with the current `self`
-  and `target`. The callee's requirements apply, but only an issued root needs a
-  grant. Calls have separate roll labels and share the root's draw cursor.
-  Unknown, route-taking, or cyclic calls are rejected at load. The root is
+- `call: command_id` invokes a fixed `resolve` command with the current `self`,
+  `target` and any bound item die. The callee's requirements apply, but only an
+  issued root needs a grant. Calls have separate roll labels and share the
+  root's draw source. Unknown, route-taking, root-only shorthand, or cyclic
+  calls are rejected at load. The root is
   limited to 1,024 `resolve` steps in total, including delegation.
 - `spend: self.field` with a positive integer `amount` subtracts that amount or
   rejects on insufficient balance.
 - `roll: dN` with `as` (a unique label within the program) and a nonnegative
   `bonus` adds the bonus to a supplied face from `1` to `N`. The die and bonus
   can instead read `self.field` for the side count and bonus respectively.
+  For the die, `roll: {weapon_or: self.field}` uses the die from the current
+  equipped grant if one was bound, otherwise the named actor field. The
+  defender feature in this trial doesn't select or inherit equipment.
 - `if: label.total >= target.field` runs the nonempty `then` list on a tie or
   higher. These spaces are required; there is no general expression language.
   `reduce: target.field` with `amount: label.total` subtracts that total,
@@ -92,7 +103,7 @@ no history; there is no persistence or rewind within a command.
   command; a missing roll or field rejects the issue.
 
 Duplicate YAML keys, anchors, tags, and aliases are not supported. This slice
-does not define traits, critical hits, turns, competing reactions, durable
+does not define critical hits, turns, competing reactions, durable
 prompts, or live definition edits.
 
 ## Run the demonstration
@@ -103,7 +114,7 @@ From the repository root with the [pinned Blood toolchain](../../README.md#nativ
 (cd packages/ruleset && BLOOD_NO_VERDICT_CACHE=1 blood test --engine native .)
 ```
 
-Expected: `ok listed=0 picked=24 executed=24 passed=24 failed=0 skipped=0 refused=0`
+Expected: `ok listed=0 picked=32 executed=32 passed=32 failed=0 skipped=0 refused=0`
 (the full ruleset suite, including Gatehouse and discovery).
 
 The two correction checks can also be run independently (each selects one test):
@@ -175,22 +186,29 @@ to fixture text, state, expected results, or game-specific command/argument name
 
 ### Public loop and trial limits
 
-- `game.discover(actor)` returns the actor, current revision and grants for
-  the finite-input interface. Submit `{actor, revision, grant, arguments}` via
-  `game.submit(request, draw)`, with the names and tagged references discovery
-  supplied. The submit path rechecks the current actor and exact grant source,
-  prerequisites, cost, names, types and eligible references. No draw callback
-  runs on an authorization or argument rejection. A callback can be called once
-  during a valid resolution; an invalid face aborts that root.
+- `game.discover(actor)` returns the actor, current revision and live grants.
+  Submit `{actor, revision, grant, arguments}` via
+  `game.submit_with_choices(request, draw, choose)` with the names and tagged
+  values discovery describes. `game.submit(request, draw)` defaults to
+  declining offers. Entity/item inputs give `Finite` labeled choices; a
+  route input describes `DestinationSquares`, supplied as `.Route(squares)`.
+  The submit path rechecks the current actor and exact grant source,
+  prerequisites, known cost, names, types and eligible references. No draw
+  or offer callback runs on an authorization or argument rejection.
+  The caller can be asked for multiple die faces during resolution; an error
+  aborts the root without rolling back callbacks already made.
 - The trial loader supports one `main_hand`, fixed ownership with distinct
-  per-game IDs, and trait or equipped grants. A labeled command specifies an
-  Equip, Stow, or field reduction. A reduction takes one named entity input;
+  per-game IDs, and trait or equipped grants. The #30 shorthand specifies an
+  Equip, Stow, or field reduction, compiled into ordinary resolver steps.
+  A shorthand reduction takes one named entity input;
   its candidates have a positive value in the reduced field. Equip takes one
   named item input of the owned copy; Stow has no inputs. `cost` is one actor
   field spend, and `requires` checks actor field minimums. Reductions can use
   a constant, die, or `weapon_die` from the declaring equipped instance.
-  These are fixture conventions, not a general command language. Gatehouse
-  positional/route APIs continue to work independently.
+  Ordinary targeted commands expose the entity roster in this trial. These
+  are fixture conventions, not a new targeting/visibility policy or a general
+  command language. Discovery checks leading unconditional spends; it doesn't
+  execute a command or predict dynamic callee requirements or later costs.
 - Successful issue, undo and redo advance the request revision. Endpoints and
   rejected requests do not. `Projection.equipped` gives the stable instance
   for a slot; the `Equipped` fact records its prior and next instance and
@@ -205,24 +223,5 @@ to fixture text, state, expected results, or game-specific command/argument name
   authorization or network tokens. There is no hidden-information policy,
   persistence, new route discovery, or broader equipment system here.
 
-### Verify that the tests discriminate
-
-For each mutation below, extract a separate disposable copy of the candidate
-(`git archive <candidate-sha> | tar -x -C "$copy"`; create `$copy` first).
-Make only that change, check it still compiles with `blood check`, then run
-the single named probe there with `BLOOD_NO_VERDICT_CACHE=1`. Expect one
-**executed failure**, not a compile error, missing test, or refused test.
-
-| Disposable mutation | Probe filter |
-| --- | --- |
-| Remove the revision check in `Game.submit`. | `original sword restored` |
-| Check only actor equality instead of exact live-grant membership in `Game.submit`. | `unequipped and replaced source` |
-| Compare live handle command and source, ignoring the handle actor. | `cross-actor grant` |
-| Accept any typed item reference in `selected_value` before checking candidate membership. | `foreign item` |
-| In `selected_value`, accept surplus arguments when there is a required input. | `cross-actor grant` |
-| Remove the `grant.blocked` rejection in `Game.submit`. | `foreign item` |
-| Call `draw(1)` before validation in `Game.submit`. | `original sword restored` |
-| Truncate redo at entry to `Game.submit`, before validation. | `original sword restored` |
-| Ignore `Equipped` in `apply_facts`. | `equipment round trip` |
-| For `UsedItem`, record the first owned copy of the definition instead of the equipped instance. | `unequipped and replaced source` |
-| Hardcode `"tank"` as the argument name in the consumer. | `renaming both command and input` |
+See [runnable negative controls](mixed-gatehouse.md#run-the-negative-controls)
+for equipment/maintenance regressions and mixed composition.

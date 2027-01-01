@@ -46,7 +46,7 @@ test "discovery rejects current unequipped and replaced source" {
         // The user/observer chooses the second copy among identical labels by
         // reference. The shared consumer doesn't distinguish the two swords.
         let proposal = discovery_request(empty, equip.handle) { input =>
-            for option in input.candidates {
+            for option in finite(input) {
                 if option.label == "Greatsword" && option.reference != .Item(first.clone()) {
                     return option.reference.clone()
                 }
@@ -185,7 +185,7 @@ test "discovery blocks exhausted costs, unmet prerequisites and empty required s
         let unready = engine.load(source.replace("\n    ready: 1", "\n    ready: 0"))?
         let catalog = unready.discover("branna")?
         let .Some(grant) = displayed(catalog.grants, "Greatsword Attack") else { fail engine.Error.NotGranted }
-        assert grant.blocked == .Some(.Prerequisite) && !grant.inputs[0].candidates.is_empty()
+        assert grant.blocked == .Some(.Prerequisite) && !finite(grant.inputs[0]).is_empty()
         request.grant = grant.handle.clone()
         request.revision = catalog.revision
         assert rejected(mut unready, request)? is .Blocked(.Prerequisite)
@@ -200,7 +200,7 @@ test "discovery blocks exhausted costs, unmet prerequisites and empty required s
         let exhausted = drain.discover("crew")?
         assert drain.field("coolant", "pressure")? == 0 && drain.field("crew", "uses")? == 1
         assert exhausted.grants[0].blocked == .Some(.NoEligibleValues)
-        assert exhausted.grants[0].inputs[0].candidates.is_empty()
+        assert finite(exhausted.grants[0].inputs[0]).is_empty()
         vent.revision = exhausted.revision
         assert rejected(mut drain, vent)? is .Blocked(.NoEligibleValues)
         check_navigation(mut drain, maintenance, live, [first])?

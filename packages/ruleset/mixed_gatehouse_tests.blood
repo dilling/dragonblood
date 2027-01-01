@@ -1,0 +1,377 @@
+namespace ruleset
+
+// These are player/observer helpers. The consumer remains discovery_request:
+// it takes the public actor, revision, selected handle and returned input names.
+priv fn option(catalog: engine.Catalog, label: str) -> engine.Grant fails { engine.Error } {
+    let .Some(grant) = displayed(catalog.grants, label) else { fail .Invalid("missing displayed grant: $label") }
+    grant
+}
+
+priv fn draft_route(catalog: engine.Catalog, label: str, path: Vec<engine.Square>) -> engine.Request fails { engine.Error } {
+    let grant = option(catalog, label)?
+    discovery_request(catalog, grant.handle) { input =>
+        assert input.kind == .Route && input.choices == .DestinationSquares
+        .Route(path.clone())
+    }
+}
+
+priv fn mixed_submit(mut game: engine.Game, request: engine.Request, rolls: [(u64, u64)],
+                     choose: engine.Offer -> bool) -> engine.Receipt fails { engine.Error } {
+    let next: u64 = 0
+    let receipt = game.submit_with_choices(request, { sides =>
+        assert next < rolls.len() && sides == rolls[next].0
+        let face = rolls[next].1
+        next += 1
+        face
+    }, choose)?
+    assert next == rolls.len()
+    receipt
+}
+
+priv fn observe_mixed_catalog(catalog: engine.Catalog, sword: str, flail: str,
+                             held: str, attacks: u64) fails { engine.Error } {
+    let attack = option(catalog, "Attack")?
+    let move_grant = option(catalog, "Move")?
+    let unarmed = option(catalog, "Unarmed Attack")?
+    let equip = option(catalog, "Equip")?
+    let stow = option(catalog, "Stow")?
+    assert catalog.grants.len() == (if held == "" { 5 } else { 6 })
+    assert attack.command == "attack" && attack.source == .Actor
+    assert move_grant.command == "move" && move_grant.source == .Actor
+    assert move_grant.inputs == [engine.Input {
+        name: "destinations", kind: .Route, choices: .DestinationSquares,
+    }]
+    assert move_grant.blocked.is_none()
+    let intrinsic: engine.Source = .Trait("character")
+    assert unarmed.source == intrinsic && equip.source == intrinsic && stow.source == intrinsic
+    let attack_block: Option<engine.BlockReason> = if attacks == 0 { .Some(.Cost) } else { .None }
+    assert attack.blocked == attack_block && unarmed.blocked == attack_block
+    assert attack.inputs.len() == 1 && attack.inputs[0].kind == .Entity
+    assert choice(attack.inputs[0], "Guard") == .Entity("guard")
+    assert unarmed.inputs.len() == 1 && unarmed.inputs[0].kind == .Entity
+    assert finite(unarmed.inputs[0]) == finite(attack.inputs[0])
+    assert stow.inputs.is_empty() && equip.inputs.len() == 1 && equip.inputs[0].kind == .Item
+    assert displayed(catalog.grants, "strike").is_none()
+    if held == "" {
+        assert stow.blocked == .Some(.EmptySlot) && equip.blocked.is_none()
+        assert finite(equip.inputs[0]).len() == 2
+        assert choice(equip.inputs[0], "Greatsword") == .Item(sword.clone())
+        assert choice(equip.inputs[0], "Flail") == .Item(flail.clone())
+    } else {
+        assert stow.blocked.is_none() && equip.blocked == .Some(.OccupiedSlot)
+        assert finite(equip.inputs[0]).is_empty()
+        let label = if held == sword { "Greatsword Attack" } else { "Flail Attack" }
+        let weapon = option(catalog, label)?
+        assert weapon.source == .Equipped(held.clone()) && weapon.blocked == attack_block
+        assert weapon.inputs == unarmed.inputs
+    }
+    if held != sword { assert displayed(catalog.grants, "Greatsword Attack").is_none() }
+    if held != flail { assert displayed(catalog.grants, "Flail Attack").is_none() }
+}
+
+priv struct MixedRun { live: Vec<Frame>, receipts: Vec<engine.Receipt> }
+
+priv fn mixed_sequence(source: str) -> MixedRun fails { engine.Error } {
+    let game = engine.load(source)?
+    let actors: Vec<str> = ["branna", "guard", "scout"]
+    let live: Vec<Frame> = [frame_at(game, actors)?]
+    let receipts: Vec<engine.Receipt> = []
+    let .Some(sword) = hand(game, "branna")? else { fail .NotGranted }
+    let .Some(guard_sword) = hand(game, "guard")? else { fail .NotGranted }
+    assert sword != guard_sword
+    assert option(live[0].catalogs[1], "Greatsword Attack")?.source == .Equipped(guard_sword.clone())
+
+    let hit = mixed_submit(mut game, draft(live[0].catalogs[0], "Greatsword Attack", "Guard")?,
+        [(20, 8), (12, 9)], no_offer)?
+    assert hit.batch.command == "sword_attack" && hit.batch.actor == "branna"
+    assert hit.batch.facts.contains(.UsedItem { actor: "branna", instance: sword.clone() })
+    receipts.push(move hit)
+    live.push(frame_at(game, actors)?)
+
+    let stowed = mixed_submit(mut game, draft(live[1].catalogs[0], "Stow", "")?, [], no_offer)?
+    assert stowed.batch.facts == [.Equipped { actor: "branna", slot: .MainHand, before: .Some(sword.clone()), after: .None }]
+    receipts.push(move stowed)
+    live.push(frame_at(game, actors)?)
+    let equip = option(live[2].catalogs[0], "Equip")?
+    let .Item(flail) = choice(equip.inputs[0], "Flail") else { fail .InvalidArguments }
+    assert flail != sword && flail != guard_sword
+
+    let equipped = mixed_submit(mut game, draft(live[2].catalogs[0], "Equip", "Flail")?, [], no_offer)?
+    assert equipped.batch.facts == [.Equipped { actor: "branna", slot: .MainHand, before: .None, after: .Some(flail.clone()) }]
+    receipts.push(move equipped)
+    live.push(frame_at(game, actors)?)
+
+    let crush = mixed_submit(mut game, draft(live[3].catalogs[0], "Flail Attack", "Guard")?,
+        [(20, 8), (8, 5)], no_offer)?
+    assert crush.batch.command == "flail_attack" && crush.batch.actor == "branna"
+    assert crush.batch.facts.contains(.UsedItem { actor: "branna", instance: flail.clone() })
+    receipts.push(move crush)
+    live.push(frame_at(game, actors)?)
+
+    let move_request = draft_route(live[4].catalogs[0], "Move", [INSIDE, EXIT, END])?
+    let prompted: u64 = 0
+    let moved = mixed_submit(mut game, move_request, [(20, 13), (6, 5)]) { offer =>
+        assert offer == exit_offer()
+        prompted += 1
+        true
+    }?
+    assert moved.batch.command == "move" && moved.batch.actor == "branna"
+    assert moved.crossings == [first_crossing(), exit_offer().crossing,
+        engine.Crossing { mover: "branna", origin: EXIT, destination: END }]
+    assert moved.choices == [engine.Choice { offer: exit_offer(), accepted: true }]
+    assert prompted == 1
+    receipts.push(move moved)
+    live.push(frame_at(game, actors)?)
+
+    let held: Vec<str> = [sword.clone(), sword.clone(), "", flail.clone(), flail.clone(), flail.clone()]
+    let uses: Vec<u64> = [2, 1, 1, 1, 0, 0]
+    for i in 0..live.len() {
+        let p = live[i].projection
+        observe_mixed_catalog(live[i].catalogs[0], sword, flail, held[i], uses[i])?
+        let expected: Option<str> = if held[i] == "" { .None } else { .Some(held[i].clone()) }
+        assert p.equipped("branna", .MainHand)? == expected
+        assert p.equipped("guard", .MainHand)? == .Some(guard_sword.clone())
+        assert p.field("branna", "attacks")? == uses[i]
+        assert p.field("guard", "attacks")? == 1
+        assert p.field("branna", "movement")? == (if i == 5 { 15 } else { 30 })
+        assert p.field("guard", "reactions")? == (if i == 5 { 0 } else { 1 })
+        assert p.position("branna")? == (if i == 5 { END } else { START })
+    }
+    // Undo only Move: restore three crossings, movement, reaction and HP;
+    // retain both hits, both attacks spent and the newly equipped flail.
+    assert game.undo() == .Some(receipts[4].clone())
+    assert game.projection() == live[4].projection && game.committed().len() == 4
+    assert same_catalog(game.discover("branna")?.grants, live[4].catalogs[0].grants)
+    assert game.redo() == .Some(receipts[4].clone())
+    assert game.projection() == live[5].projection && game.committed().len() == 5
+    check_navigation(mut game, source, live, receipts)?
+    assert prompted == 1
+    MixedRun { live, receipts }
+}
+
+priv fn assert_mixed_hp(run: MixedRun, after_sword: u64, after_flail: u64, after_reaction: u64) fails { engine.Error } {
+    let guard: Vec<u64> = [30, after_sword, after_sword, after_sword, after_flail, after_flail]
+    for i in 0..run.live.len() {
+        assert run.live[i].projection.field("guard", "hp")? == guard[i]
+        assert run.live[i].projection.field("branna", "hp")? == (if i == 5 { after_reaction } else { 49 })
+    }
+}
+
+test "mixed Gatehouse baseline outcomes and fresh prefix replay" {
+    provide { std.sys.Host } {
+        let run = mixed_sequence(read_gatehouse()?)?
+        assert_mixed_hp(run, 17, 8, 42)?
+        assert run.receipts[0].rolls[1].total == 13
+        assert run.receipts[3].rolls[1].total == 9
+        assert run.receipts[4].rolls[1].total == 7
+    }
+}
+
+test "mixed Gatehouse weapon and reaction invoke the same Strike" {
+    provide { std.sys.Host } {
+        let run = mixed_sequence(read_gatehouse()?)?
+        let sword = run.receipts[0].batch.facts
+        let flail = run.receipts[3].batch.facts
+        let moved = run.receipts[4].batch.facts
+        let weapon_call: engine.Fact = .Called { command: "strike", actor: "branna", target: "guard" }
+        assert sword[2] == weapon_call && flail[2] == weapon_call
+        assert moved[2] == .Chose(engine.Choice { offer: exit_offer(), accepted: true })
+        assert moved[3] == .Changed(engine.Change { entity: "guard", field: "reactions", before: 1, after: 0 })
+        assert moved[4] == .Called { command: "strike", actor: "guard", target: "branna" }
+        assert moved[8] == .Changed(engine.Change { entity: "branna", field: "movement", before: 25, after: 20 })
+        assert moved[9] == .Crossed(exit_offer().crossing)
+    }
+}
+
+priv fn trace_mixed(title: str, run: MixedRun) needs { std.sys.Stdio } fails { engine.Error, std.sys.IoError } {
+    std.sys.Stdio.write_out("\n$title\n")?
+    for i in 0..run.live.len() {
+        let frame = run.live[i]
+        let guard = frame.projection.field("guard", "hp")?
+        let branna = frame.projection.field("branna", "hp")?
+        let square = frame.projection.position("branna")?
+        let hand = frame.projection.equipped("branna", .MainHand)? ?? "(empty)"
+        let attacks = frame.projection.field("branna", "attacks")?
+        let movement = frame.projection.field("branna", "movement")?
+        let reactions = frame.projection.field("guard", "reactions")?
+        std.sys.Stdio.write_out("Boundary $i: Branna HP $branna at [${square.x},${square.y}], hand $hand,")?
+        std.sys.Stdio.write_out(" $attacks attacks, $movement movement; Guard HP $guard, $reactions reactions\n")?
+        if i == 0 || i == 2 || i == 3 {
+            for grant in frame.catalogs[0].grants {
+                let source = std.text.show(grant.source)
+                let inputs = std.text.show(grant.inputs)
+                let blocked = std.text.show(grant.blocked)
+                std.sys.Stdio.write_out("  ${grant.label} from $source: $inputs, blocked=$blocked\n")?
+            }
+        }
+        if i < run.receipts.len() {
+            let batch = run.receipts[i].batch
+            std.sys.Stdio.write_out("  ${batch.actor} issues ${batch.command}:\n")?
+            for fact in batch.facts { std.sys.Stdio.write_out("    ${std.text.show(fact)}\n")? }
+        }
+    }
+    std.sys.Stdio.write_out("One undo of Move returns to boundary 4 (both attacks and the swap remain).\n")?
+}
+
+test "mixed Gatehouse one Strike edit changes both consequences" {
+    provide { std.sys.Host } {
+        let source = read_gatehouse()?
+        let baseline = mixed_sequence(source)?
+        // Edit one occurrence inside the authored Strike only. A copied
+        // Strike elsewhere must retain its damage bonus in this probe.
+        let start = source.find("  strike:\n")?
+        let bonus = "bonus: self.damage_bonus"
+        let i = source.find_from(bonus, start)?
+        assert i < source.find_from("\n  move:", start)?
+        let edited = "${source[0..i]}bonus: 0${source[i + bonus.len()..source.len()]}"
+        let changed = mixed_sequence(edited)?
+        trace_mixed("Baseline", baseline)?
+        trace_mixed("Edited Strike only: damage bonus = 0", changed)?
+        assert_mixed_hp(baseline, 17, 8, 42)?
+        assert_mixed_hp(changed, 21, 16, 44)?
+        let rolled_roots: Vec<u64> = [0, 3, 4]
+        for i in rolled_roots {
+            assert baseline.receipts[i].rolls[0] == changed.receipts[i].rolls[0]
+            let before = baseline.receipts[i].rolls[1]
+            let after = changed.receipts[i].rolls[1]
+            assert before.sides == after.sides && before.face == after.face && after.total == after.face
+        }
+    }
+}
+
+test "mixed Gatehouse discovers and issues original Attack and ordinary Unarmed" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_gatehouse()?)?
+        let catalog = game.discover("branna")?
+        let .Some(sword) = hand(game, "branna")? else { fail engine.Error.NotGranted }
+        observe_mixed_catalog(catalog, sword, "branna:1", sword, 2)?
+        let attack = mixed_submit(mut game, draft(catalog, "Attack", "Guard")?, [(20, 8), (8, 5)], no_offer)?
+        assert attack.batch.facts[1] == .Called { command: "strike", actor: "branna", target: "guard" }
+        assert game.field("guard", "hp")? == 21
+        let unarmed = mixed_submit(mut game, draft(game.discover("branna")?, "Unarmed Attack", "Guard")?,
+            [(4, 3)], no_offer)?
+        assert unarmed.batch.facts.len() == 4 && unarmed.rolls[0].total == 3
+        assert unarmed.batch.facts[1] == .Called { command: "unarmed_damage", actor: "branna", target: "guard" }
+        assert game.field("guard", "hp")? == 18 && game.field("branna", "attacks")? == 0
+        assert hand(game, "branna")? == .Some(sword)
+    }
+}
+
+test "mixed Gatehouse display labels do not select resolution" {
+    provide { std.sys.Host } {
+        let source = read_gatehouse()?
+        let renamed = source.replace("label: Attack", "label: Swing")
+            .replace("    label: Move\n", "")
+            .replace("  strike:\n", "  strike:\n    label: Shared roll\n")
+            .replace("inputs: {destinations: route}", "inputs: {steps: route}")
+        assert renamed != source
+        let original = engine.load(source)?
+        let relabeled = engine.load(renamed)?
+        let a = draft(original.discover("branna")?, "Attack", "Guard")?
+        let b = draft(relabeled.discover("branna")?, "Swing", "Guard")?
+        assert mixed_submit(mut original, a, [(20, 8), (8, 5)], no_offer)?
+            == mixed_submit(mut relabeled, b, [(20, 8), (8, 5)], no_offer)?
+        let route_a = draft_route(original.discover("branna")?, "Move", [INSIDE, EXIT, END])?
+        let route_b = draft_route(relabeled.discover("branna")?, "move", [INSIDE, EXIT, END])?
+        assert route_a.arguments[0].name != route_b.arguments[0].name
+        assert mixed_submit(mut original, route_a, [(20, 13), (6, 5)], { _ => true })?
+            == mixed_submit(mut relabeled, route_b, [(20, 13), (6, 5)], { _ => true })?
+        assert original.projection() == relabeled.projection()
+    }
+}
+
+test "mixed Gatehouse rejects malformed noncontiguous and unaffordable routes before callbacks" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_gatehouse()?)?
+        let start = game.projection()
+        let future = mixed_submit(mut game, draft_route(game.discover("branna")?, "Move", [INSIDE, EXIT, END])?,
+            [(20, 13), (6, 5)], { _ => true })?
+        assert game.undo() == .Some(future.clone())
+        let catalog = game.discover("branna")?
+        let path = draft_route(catalog, "Move", [INSIDE, EXIT, engine.Square { x: 0, y: 1 }])?
+        let request = path.clone()
+        request.arguments[0].value = .Entity("guard")
+        assert rejected(mut game, request)? is .InvalidArguments
+        request.arguments = []
+        assert rejected(mut game, request)? is .InvalidArguments
+        request.arguments = path.arguments.clone()
+        request.arguments[0].name = "wrong_input"
+        assert rejected(mut game, request)? is .InvalidArguments
+
+        let too_long: Vec<engine.Square> = [INSIDE, EXIT, END,
+            engine.Square { x: 4, y: 1 }, engine.Square { x: 5, y: 1 },
+            engine.Square { x: 6, y: 1 }, engine.Square { x: 7, y: 1 }]
+        let invalid_routes = [(path, "noncontiguous route"),
+            (draft_route(catalog, "Move", [])?, "expected a nonempty route"),
+            (draft_route(catalog, "Move", too_long)?, "")]
+        for (invalid, reason) in invalid_routes {
+            let result = try game.submit_with_choices(invalid, { _ =>
+                assert false
+                0
+            }, no_offer)
+            if reason == "" {
+                assert result is .Err(.Insufficient)
+            } else {
+                let .Err(.Invalid(message)) = result else { assert false; return }
+                assert message == reason
+            }
+            assert game.projection() == start && game.committed().is_empty()
+            assert game.discover("branna")?.revision == catalog.revision
+        }
+        assert game.redo() == .Some(future)
+    }
+}
+
+test "mixed Gatehouse forbids direct ungranted Strike with redo available" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_gatehouse()?)?
+        let request = draft(game.discover("branna")?, "Greatsword Attack", "Guard")?
+        let hit = mixed_submit(mut game, request, [(20, 8), (12, 9)], no_offer)?
+        assert game.undo() == .Some(hit.clone())
+        let before = game.projection()
+        let catalog = game.discover("branna")?
+        for grant in catalog.grants { assert grant.command != "strike" }
+        let result = try game.issue("branna", "strike", "guard", [8, 5])
+        assert result is .Err(.NotGranted)
+        assert game.projection() == before && game.committed().is_empty()
+        assert game.discover("branna")?.revision == catalog.revision
+        assert game.redo() == .Some(hit)
+    }
+}
+
+test "mixed Gatehouse distinguishes restored staleness and current exact-copy authority" {
+    provide { std.sys.Host } {
+        let game = engine.load(read_gatehouse()?)?
+        let start = game.projection()
+        let original = draft(game.discover("branna")?, "Greatsword Attack", "Guard")?
+        let _ = play(mut game, "branna", "Stow", "", 0, 0)?
+        let equip_flail = play(mut game, "branna", "Equip", "Flail", 0, 0)?
+        let stow_flail = play(mut game, "branna", "Stow", "", 0, 0)?
+        assert game.undo() == .Some(stow_flail.clone())
+        let current = game.discover("branna")?
+        assert displayed(current.grants, "Greatsword Attack").is_none()
+        let wrong = original.clone()
+        wrong.revision = current.revision
+        assert rejected(mut game, wrong)? is .NotGranted
+        assert game.redo() == .Some(stow_flail)
+
+        let _ = play(mut game, "branna", "Equip", "Greatsword", 0, 0)?
+        let future = play(mut game, "branna", "Stow", "", 0, 0)?
+        assert game.undo() == .Some(future.clone())
+        let fresh = draft(game.discover("branna")?, "Greatsword Attack", "Guard")?
+        assert start == game.projection() && fresh.grant == original.grant && fresh.revision != original.revision
+        assert rejected(mut game, original)? is .StaleRevision
+        let foreign = draft(game.discover("guard")?, "Greatsword Attack", "Branna")?
+        wrong.revision = fresh.revision
+        wrong.grant = foreign.grant
+        assert rejected(mut game, wrong)? is .NotGranted
+        wrong.grant = fresh.grant.clone()
+        wrong.arguments.push(engine.Argument { name: "weapon", value: .Item("guard:0") })
+        assert rejected(mut game, wrong)? is .InvalidArguments
+        wrong.arguments = fresh.arguments.clone()
+        wrong.arguments[0].value = .Entity("not_in_encounter")
+        assert rejected(mut game, wrong)? is .IneligibleReference
+        assert game.redo() == .Some(future)
+        assert game.committed()[1] == equip_flail.batch
+    }
+}

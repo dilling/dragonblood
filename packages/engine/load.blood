@@ -50,6 +50,13 @@ priv fn parse_die(doc: yaml.Doc, node: yaml.NodeId) -> Value fails { Error } {
     .Literal(sides)
 }
 
+priv fn parse_roll_die(doc: yaml.Doc, node: yaml.NodeId) -> Value fails { Error } {
+    if doc.kind(node) != .Map { return parse_die(doc, node)? }
+    if doc.pair_count(node) != 1 { fail .Invalid("expected weapon_or die fallback") }
+    let fallback = text(doc, required(doc, node, "weapon_or")?)?
+    .WeaponOrField(field_name(fallback, "self.")?)
+}
+
 priv fn parse_bonus(doc: yaml.Doc, node: yaml.NodeId) -> Value fails { Error } {
     let bonus = text(doc, node)?
     if bonus.starts_with("self.") { return .Field(field_name(bonus, "self.")?) }
@@ -69,7 +76,7 @@ priv fn parse_steps(doc: yaml.Doc, seq: yaml.NodeId, mut labels: Set<str>) -> Ve
             if size != 3 { fail .Invalid("expected roll, as and bonus") }
             let label = identifier(text(doc, required(doc, node, "as")?)?)?
             if !labels.insert(label.clone()) { fail .Invalid("duplicate roll: $label") }
-            let sides = parse_die(doc, die)?
+            let sides = parse_roll_die(doc, die)?
             let bonus = parse_bonus(doc, required(doc, node, "bonus")?)?
             if sides is .Literal(n) && bonus is .Literal(b) && n > std.u64.MAX - b {
                 fail .Invalid("invalid roll range")
@@ -136,21 +143,31 @@ priv fn parse_walk(doc: yaml.Doc, node: yaml.NodeId) -> Walk fails { Error } {
     Walk { field, amount }
 }
 
-priv fn parse_command(doc: yaml.Doc, node: yaml.NodeId) -> Command fails { Error } {
+priv fn parse_command(doc: yaml.Doc, id: str, node: yaml.NodeId) -> Command fails { Error } {
     let minimums = parse_requirements(doc, node)?
-    if doc.get(node, "label").is_some() {
-        let action = parse_discovered(doc, node, minimums)?
-        return Command { minimums, body: .Discover(action) }
+    let label = if doc.get(node, "label") is .Some(value) { text(doc, value)? } else { id.clone() }
+    if label.is_empty() { fail .Invalid("expected a command label") }
+    let has_input = doc.get(node, "inputs").is_some()
+    let expected: u64 = 1
+    for key in ["requires", "label", "inputs"] {
+        if doc.get(node, key).is_some() { expected += 1 }
     }
-    let expected = if minimums.is_empty() { 1 } else { 2 }
-    if doc.pair_count(node) != expected { fail .Invalid("expected resolve or walk, with optional requires") }
-    let body = if doc.get(node, "walk") is .Some(walk) {
-        Body.Walk(parse_walk(doc, walk)?)
-    } else {
+    if doc.get(node, "resolve") is .Some(program) {
+        if doc.pair_count(node) != expected { fail .Invalid("unexpected resolve keys") }
+        let input = if has_input {
+            InputSpec.Entity { name: parse_input(doc, node, "entity")?, positive: .None }
+        } else { InputSpec.LegacyTarget }
         let labels = Set.new<str>()
-        Body.Resolve(parse_steps(doc, required(doc, node, "resolve")?, mut labels)?)
+        let steps = parse_steps(doc, program, mut labels)?
+        return Command { label, minimums, input, body: .Resolve(steps) }
     }
-    Command { minimums, body }
+    if doc.get(node, "walk") is .Some(walk) {
+        if doc.pair_count(node) != expected { fail .Invalid("unexpected walk keys") }
+        let route = if has_input { parse_input(doc, node, "route")? } else { "route" }
+        return Command { label, minimums, input: .Route(route), body: .Walk(parse_walk(doc, walk)?) }
+    }
+    let (input, steps) = parse_shorthand(doc, node, expected)?
+    Command { label, minimums, input, body: .Resolve(steps) }
 }
 
 priv fn parse_square(doc: yaml.Doc, node: yaml.NodeId) -> Square fails { Error } {
@@ -172,7 +189,7 @@ priv fn parse_entity(doc: yaml.Doc, id: str, node: yaml.NodeId, commands: Map<st
         let key = identifier(text(doc, child(doc, node, 2 * i)?)?)?
         let value = child(doc, node, 2 * i + 1)?
         if key == "grants" {
-            entity.grants = parse_grants(doc, value, commands, true, false)?
+            entity.grants = parse_grants(doc, value, commands, false)?
         } else if key == "label" {
             entity.label = text(doc, value)?
             if entity.label.is_empty() { fail .Invalid("expected an entity label") }
@@ -213,6 +230,12 @@ priv fn validate_calls(steps: Vec<Step>, commands: Map<str, Command>,
                 if !visiting.insert(id.clone()) { fail .Invalid("recursive call: $id") }
                 let .Some(command) = commands.get_view(id) else { fail .Invalid("unknown callee: $id") }
                 let .Resolve(callee) = command.body else { fail .Invalid("callee takes a route: $id") }
+                // This slice's fixed call forwards a target and optional bound
+                // die, not independently selected slot actions or references.
+                match command.input {
+                    .LegacyTarget | .Entity { positive: .None, .. } => (),
+                    _ => fail .Invalid("callee requires root inputs: $id"),
+                }
                 validate_calls(callee, commands, mut visiting, mut checked)?
                 let _ = visiting.remove(id)
                 let _ = checked.insert(id.clone())
@@ -251,7 +274,8 @@ pub fn load(source: str) -> Game fails { Error } {
     for i in 0..doc.pair_count(definitions) {
         let key = identifier(text(doc, child(doc, definitions, 2 * i)?)?)?
         let body = child(doc, definitions, 2 * i + 1)?
-        commands.insert(move key, parse_command(doc, body)?)
+        let command = parse_command(doc, key, body)?
+        commands.insert(move key, move command)
     }
     let visiting = Set.new<str>()
     let checked = Set.new<str>()
