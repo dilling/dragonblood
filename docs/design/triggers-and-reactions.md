@@ -12,29 +12,76 @@ the issuer of a new root.
 | Command | Inputs bound; modify permitted defaults before the body. | Body complete; adjust provisional result before returning it. |
 | Event | Observe a proposal. Resolve consequences and recheck whether the transition is still legal. | Observe the applied fact. Any further change is a new fact. |
 
-For example the guard, not Move, owns this feature from [Gatehouse](../decisions/resolution/encounter.yaml):
+## Choosing an attack for a reaction
+
+**[User direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8273978455).**
+Offer the defender a choice among their eligible **granted attacks**. Equipment
+is one source of a grant, not a requirement for reacting. The defender can
+select Unarmed Attack even with a sword in hand. Carrying a flail does not add
+Flail Attack. Decline is always possible.
+
+**Proposed notation**, replacing the fixed weapon call in the older
+[Gatehouse probe](../decisions/resolution/encounter.yaml). Classify commands
+with ruleset tags, not English names or an engine-defined list of attacks.
+Here `attack` means a single attack, not a command such as a multiattack
+that happens to call one. The two examples are command metadata excerpts.
+
+```yaml
+commands:
+  greatsword_attack:
+    tags: [attack, melee, weapon]
+  unarmed_attack:
+    tags: [attack, melee, unarmed]
+```
+
+One prompt combines the decision to react and the choice of grant:
 
 ```yaml
 opportunity_attack:
   before: entity_moved
   when: >
     self != event.mover and self.hp > 0 and self.reactions > 0
-    and has(self.equipped.main_hand) and 'own_speed' in event.tags
+    and 'own_speed' in event.tags
     and distance(self, event.origin) <= self.reach
     and distance(self, event.destination) > self.reach
-  optional: Make an Opportunity Attack?
   resolve:
-    - spend: self.reactions
-      amount: 1
-    - call: strike
-      with: {weapon: self.equipped.main_hand, target: event.mover}
+    - offer:
+        where: >
+          'attack' in candidate.tags and 'melee' in candidate.tags
+          and ('weapon' in candidate.tags or 'unarmed' in candidate.tags)
+        target: event.mover
+        payment: opportunity
 ```
 
-At phase entry, identify eligible features across entities. `self` is the owner;
-`event.mover` is not necessarily the owner. An optional choice goes to the owner.
-Decline spends nothing. Acceptance uses the guard's weapon, bonuses and resources,
-then restores the caller's context. The movement root retains the entire reaction.
-New attachments cannot join a phase already in progress.
+The [2024 rule](https://www.dndbeyond.com/sources/dnd/br-2024/rules-glossary#OpportunityAttacks)
+motivates the narrower filter here. Another ruleset could allow all attacks.
+The single-reach fixture assumes visibility and equal reach. A reach weapon
+needs the exit tested against that particular attack, not merely actor distance.
+
+**Proposed resolution.** At phase entry find the feature owners. New attachments
+cannot join a phase already in progress. For each owner, query current grants
+in the working state, **not just commands enabled for ordinary turn use**.
+Apply the filter and check the selected attack's own legality against the mover
+at the origin. Skip empty offers. Return distinct handles for distinct sources.
+
+`payment: opportunity` stands for a ruleset-defined alternative accepted by
+these attacks. It permits one off-turn attempt against this mover, spends one
+reaction on commitment even on a miss, and neither spends nor creates Action
+or Extra Attack credit. It does not waive unrelated prerequisites or costs.
+The offer supplies the target instead of prompting again. Recheck the grant,
+source, target and payment before committing. A forged choice spends nothing;
+if an earlier reaction invalidates all candidates, skip the offer.
+
+Use the selected grant's own bound arguments and normal shared Strike logic.
+Then restore the mover's context and recheck the crossing. Undo Move includes
+the reaction. No new root, new attack grant or client-set reaction flag.
+**Open:** how commands declare compatible target bindings and payment alternatives.
+
+**Verification.** With zero Actions and one reaction, show sword and unarmed,
+not a ranged attack, Move or a carried flail. Stow the sword: only unarmed
+remains. Rename the unarmed command and its label: the offer is unchanged in
+meaning. Remove the last eligible grant: no prompt or payment. Decline: no
+draw. Select unarmed while armed: no sword dice or weapon-only effects.
 
 ## Agreed verification: transfer the defender feature
 

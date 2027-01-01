@@ -49,8 +49,8 @@ flail's dice inside a running command.
 **Proposed payment example.** In [Gatehouse](../decisions/resolution/encounter.yaml),
 spending an Action on an attack with Extra Attack leaves one attack-only
 credit, hit or miss. A subsequent attack spends that credit first and cannot
-generate another from it. It buys neither Magic nor movement. A reaction
-calls `strike` directly and touches neither balance. The credit is usable
+generate another from it. It buys neither Magic nor movement. An opportunity
+attack uses a reaction instead and touches neither balance. The credit is usable
 only on that turn; clear it on next turn entry. Replay restores the balance
 from facts, not a pending command or the number of prior strikes.
 
@@ -72,10 +72,10 @@ grants:
 
 Forward the typed dice value through the calls that need it. Neither argument
 is supplied by the player. A later flail grant binds `1d8` independently.
-The open question is reuse **outside** ordinary attacks: the guard's reaction
-calls `strike` without going through this grant. It needs the same damage
-definition without a second hardcoded dice literal. Gatehouse retains the
-item lookup for comparison; this is not a decision to require item schemas.
+The [reaction offer](triggers-and-reactions.md#choosing-an-attack-for-a-reaction)
+selects that same grant, so there is no need to define the dice again for
+reactions. Gatehouse retains the earlier lookup for comparison; this is not
+a decision to require item schemas.
 
 **Failure checks.** Reject direct `strike`, forged defaults, extra or missing
 inputs, a stale item grant and recursive definitions. Revalidate delegated calls
