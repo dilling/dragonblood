@@ -102,7 +102,8 @@ if an earlier reaction invalidates all candidates, skip the offer.
 Use the selected grant's own bound arguments and normal shared Strike logic.
 Then restore the mover's context and recheck the crossing. Undo Move includes
 the reaction. No new root, new attack grant or client-set reaction flag.
-**Open:** how commands declare compatible target bindings and forward context.
+[Direct calls inherit labels](commands.md#label-propagation) from the chosen attack.
+**Open:** how commands declare compatible target bindings.
 
 **Verification.** With zero Actions and one reaction, show sword and unarmed,
 not a ranged attack, Move or a carried flail. Stow the sword: only unarmed

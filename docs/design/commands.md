@@ -125,11 +125,24 @@ belongs to `use_turn_attack`, not the wrapper or the shared legality check.
 Keep `extra` as the feature-adjusted default on `attack`. No reaction can
 generate or consume that credit. A miss still consumes the resource.
 
-**Scope proposal.** The [offer](triggers-and-reactions.md#choosing-an-attack-for-a-reaction)
+### Label propagation
+
+**[Agreed](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274394795).**
+Each direct `call` automatically inherits the caller's invocation labels.
+Returning restores the caller's context. Independent issuances and `before`
+or `after` handlers for commands or events start fresh, even for the same actor.
+This rule applies to labels, not arguments, local variables, tags or grants.
+
+The [offer](triggers-and-reactions.md#choosing-an-attack-for-a-reaction)
 supplies `opportunity` and fixes the mover as target. The chosen grant retains
-its own source and dice. Forward that context through the wrapper to the shared
-attack. A [handler can observe the labels without inheriting them](triggers-and-reactions.md#observing-a-command-is-not-calling-it).
+its own source and dice. Greatsword Attack → Attack → Strike → Damage all see
+`opportunity` without a `with` entry for it. A [handler can observe the labels without inheriting them](triggers-and-reactions.md#observing-a-command-is-not-calling-it).
 A client cannot add labels to change eligibility.
+
+**Check:** From a Strike handler start a counterattack labeled `counterattack`.
+Its delegated Strike sees `counterattack` but not `opportunity`. Resume the
+original attack: its Damage sees `opportunity` but not `counterattack`. Move
+resumes with neither. Undo Move still reverses both attacks.
 
 **Discriminating check.** Give a defender a trait that waives the reaction
 cost of an opportunity attack. The attack is still an opportunity attack.
@@ -154,11 +167,8 @@ debit. A declined offer spends nothing. Trace which branch ran; replay the
 concrete debits, not the branch. Undoing Move restores the reaction and any
 charge together.
 
-**Open.** How to express the protected binding concisely across wrappers.
-An alternative is to bind several labeled grants directly to `attack`, so
-there is no wrapper to forward through. Prefer explicit forwarding while
-testing whether separate command identities are needed by other features.
-Neither approach needs a general resource substitution algorithm.
+**Open.** Whether distinct attacks need separate command identities or can
+use several named grants of `attack`. Neither requires manual label forwarding.
 
 ## Can a caller use what it discovers?
 
