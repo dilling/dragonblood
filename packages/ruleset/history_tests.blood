@@ -44,10 +44,14 @@ test "Gatehouse failed target and route issues leave both history directions int
         let attack = game.issue("branna", "attack", "guard", [8, 5])?
         let moved = game.issue_route("branna", "move", [INSIDE, EXIT, END], [13, 5]) { _ => true }?
         assert game.undo() == .Some(moved.clone())
+        let before_failure = game.projection()
+        let before_log = game.committed()
+        assert before_log == [attack.batch.clone()]
 
         // Each invalid draw fails after a staged resource spend.
         let failed_attack = try game.issue("branna", "attack", "scout", [6, 9])
         assert failed_attack is .Err(.InvalidDraw)
+        assert game.committed() == before_log && game.projection() == before_failure
         assert gatehouse_state(game)? == GUARD_ATTACKED_STATE
         let offered: u64 = 0
         let failed_move = try game.issue_route("branna", "move", [INSIDE, EXIT, END], [13, 7]) { offer =>
@@ -57,14 +61,16 @@ test "Gatehouse failed target and route issues leave both history directions int
         }
         assert failed_move is .Err(.InvalidDraw)
         assert offered == 1
+        assert game.committed() == before_log && game.projection() == before_failure
         assert gatehouse_state(game)? == GUARD_ATTACKED_STATE
 
         assert game.undo() == .Some(attack.clone())
         assert game.undo().is_none()
         assert gatehouse_state(game)? == INITIAL_STATE
-        assert game.redo() == .Some(attack)
+        assert game.redo() == .Some(attack.clone())
         assert gatehouse_state(game)? == GUARD_ATTACKED_STATE
-        assert game.redo() == .Some(moved)
+        assert game.redo() == .Some(moved.clone())
+        assert game.committed() == [attack.batch, moved.batch]
         assert gatehouse_state(game)? == MOVED_STATE
         assert game.redo().is_none()
     }

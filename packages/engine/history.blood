@@ -1,35 +1,144 @@
 namespace engine
 
-// An entry pairs a command's original receipt with the state on the other side
-// of its boundary: before the command on the past stack, after it on the future stack.
-priv struct Checkpoint {
-    entities: Vec<Entity>,
-    receipt: Receipt,
+@derive(Eq, Show)
+pub enum Fact {
+    Changed(Change),
+    Crossed(Crossing),
+    Chose(Choice),
+    Rolled { actor: str, roll: Roll },
+    Called { command: str, actor: str, target: str },
 }
 
-priv fn commit_issue(mut game: Game, move staged: Vec<Entity>, receipt: Receipt) {
-    let before = std.mem.replace(mut game.entities, move staged)
-    game.past.push(Checkpoint { entities: before, receipt: receipt.clone() })
-    game.future.clear()
+/// One issued root. The index within facts is the execution order.
+@derive(Eq, Show)
+pub struct Batch {
+    actor: str,
+    command: str,
+    facts: Vec<Fact>,
 }
 
-priv fn restore_checkpoint(mut entities: Vec<Entity>, mut from: Vec<Checkpoint>,
-                           mut to: Vec<Checkpoint>) -> Option<Receipt> {
-    let .Some(entry) = from.try_pop() else { return .None }
-    let receipt = entry.receipt.clone()
-    let replaced = std.mem.replace(mut entities, move entry.entities)
-    to.push(Checkpoint { entities: replaced, receipt: move entry.receipt })
-    .Some(receipt)
+/// The ordered batch plus grouped views for callers displaying the outcome.
+@derive(Eq, Show)
+pub struct Receipt {
+    batch: Batch,
+    rolls: Vec<Roll>,
+    changes: Vec<Change>,
+    crossings: Vec<Crossing>,
+    choices: Vec<Choice>,
 }
 
-/// Undo the last applied command as a unit, returning its original forward receipt.
-/// At the start of history, return None without changing the game.
+priv fn Batch.receipt(batch: Batch) -> Receipt {
+    let receipt = Receipt { batch: batch.clone(), rolls: [], changes: [], crossings: [], choices: [] }
+    for fact in batch.facts {
+        match fact {
+            .Changed(change) => receipt.changes.push(change.clone()),
+            .Crossed(crossing) => receipt.crossings.push(crossing.clone()),
+            .Chose(choice) => receipt.choices.push(choice.clone()),
+            .Rolled { roll, .. } => receipt.rolls.push(roll.clone()),
+            .Called { .. } => (),
+        }
+    }
+    receipt
+}
+
+/// Entity state only: no resolver, definitions, command history, draws or callbacks.
+/// Grants and feature attachments are fixed at load for this slice.
+@derive(Eq)
+pub struct Projection {
+    priv entities: Vec<Entity>,
+}
+
+priv fn entity_index(state: Projection, id: str) -> u64 fails { Error } {
+    for i in 0..state.entities.len() {
+        if state.entities[i].id == id { return i }
+    }
+    fail .UnknownEntity(id.clone())
+}
+
+pub fn Projection.field(state: Projection, id: str, field: str) -> u64 fails { Error } {
+    read_field(state.entities[entity_index(state, id)?], field)?
+}
+
+pub fn Projection.position(state: Projection, id: str) -> Square fails { Error } {
+    square(state.entities[entity_index(state, id)?])?
+}
+
+priv fn apply_facts(mut state: Projection, facts: [Fact]) fails { Error } {
+    for fact in facts {
+        match fact {
+            .Changed(change) => {
+                let i = entity_index(state, change.entity)?
+                if read_field(state.entities[i], change.field)? != change.before {
+                    fail .Invalid("fact does not match prior field value")
+                }
+                state.entities[i].fields.insert(change.field.clone(), change.after)
+            },
+            .Crossed(crossing) => {
+                let i = entity_index(state, crossing.mover)?
+                if square(state.entities[i])? != crossing.origin {
+                    fail .Invalid("fact does not match prior position")
+                }
+                state.entities[i].position = .Some(crossing.destination)
+            },
+            .Chose(_) | .Rolled { .. } | .Called { .. } => (),
+        }
+    }
+}
+
+/// Apply recorded outcomes for one root, leaving this projection untouched on error.
+/// Observations are available in the returned receipt; they do not change entity state.
+pub fn Projection.apply(mut state: Projection, batch: Batch) -> Receipt fails { Error } {
+    let staged = state.clone()
+    apply_facts(mut staged, batch.facts)?
+    state = move staged
+    batch.receipt()
+}
+
+pub fn Game.initial(game: Game) -> Projection {
+    game.initial.clone()
+}
+
+pub fn Game.projection(game: Game) -> Projection {
+    game.state.clone()
+}
+
+/// The applied prefix only, excluding any future available through redo.
+pub fn Game.committed(game: Game) -> Vec<Batch> {
+    game.history[0..game.boundary].to_vec()
+}
+
+priv fn commit_issue(mut game: Game, move staged: Staged) -> Receipt {
+    let receipt = staged.batch.receipt()
+    game.history.truncate(game.boundary)
+    game.history.push(move staged.batch)
+    game.state = move staged.state
+    game.boundary += 1
+    receipt
+}
+
+// Only engine-produced batches enter this log. A mismatch is an invariant
+// violation, not a normal history endpoint.
+priv fn select_boundary(mut game: Game, boundary: u64) {
+    let state = game.initial.clone()
+    for i in 0..boundary {
+        apply_facts(mut state, game.history[i].facts) catch { _ => assert false }
+    }
+    game.state = move state
+    game.boundary = boundary
+}
+
+/// Undo one complete root, returning its original forward receipt.
 pub fn Game.undo(mut game: Game) -> Option<Receipt> {
-    restore_checkpoint(mut game.entities, mut game.past, mut game.future)
+    if game.boundary == 0 { return .None }
+    let previous = game.boundary - 1
+    select_boundary(mut game, previous)
+    .Some(game.history[previous].receipt())
 }
 
-/// Restore the next recorded outcome without resolving rules, drawing dice or asking for choices.
-/// Return its original receipt, or None if there is no command to redo.
+/// Redo one complete root from recorded facts, without resolving again.
 pub fn Game.redo(mut game: Game) -> Option<Receipt> {
-    restore_checkpoint(mut game.entities, mut game.future, mut game.past)
+    let next = game.boundary
+    if next == game.history.len() { return .None }
+    select_boundary(mut game, next + 1)
+    .Some(game.history[next].receipt())
 }

@@ -30,7 +30,7 @@ test "Gatehouse attack resolves from YAML, including a fresh edit" {
         assert game.field("branna", "attacks")? == 1
 
         // Reload text in the same native test, not an edit to a running game.
-        let changed = engine.load(source.replace("bonus: 7", "bonus: 6"))?
+        let changed = engine.load(source.replace("hit_bonus: 7", "hit_bonus: 6"))?
         let miss = changed.issue("branna", "attack", "guard", [8, 5])?
         assert miss.rolls.len() == 1
         assert miss.rolls[0] == engine.Roll { label: "hit", sides: 20, face: 8, bonus: 6, total: 14 }

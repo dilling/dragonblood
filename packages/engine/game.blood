@@ -12,18 +12,26 @@ pub enum Error {
     UnknownRoll { label: str },
 }
 
+@derive(Eq)
 priv struct Entity {
     id: str,
     fields: Map<str, u64>,
     grants: Vec<str>,
+    features: Vec<str>,
     position: Option<Square>,
+}
+
+priv enum Value {
+    Literal(u64),
+    Field(str),
 }
 
 priv enum Step {
     Spend { field: str, amount: u64 },
-    Roll { label: str, sides: u64, bonus: u64 },
+    Roll { label: str, sides: Value, bonus: Value },
     IfAtLeast { label: str, field: str, steps: Vec<Step> },
     Reduce { field: str, label: str },
+    Call(str),
 }
 
 priv struct Minimum { field: str, amount: u64 }
@@ -39,10 +47,12 @@ priv enum Body {
 }
 
 pub struct Game {
-    priv entities: Vec<Entity>,
+    priv state: Projection,
+    priv initial: Projection,
     priv commands: Map<str, Command>,
-    priv past: Vec<Checkpoint>,
-    priv future: Vec<Checkpoint>,
+    priv features: Map<str, ExitOffer>,
+    priv history: Vec<Batch>,
+    priv boundary: u64,
 }
 
 @derive(Eq, Show)
@@ -51,32 +61,12 @@ pub struct Roll { label: str, sides: u64, face: u64, bonus: u64, total: u64 }
 @derive(Eq, Show)
 pub struct Change { entity: str, field: str, before: u64, after: u64 }
 
-/// Facts produced by one successful issue, in execution order within each list.
-@derive(Eq, Show)
-pub struct Receipt {
-    rolls: Vec<Roll>,
-    changes: Vec<Change>,
-    crossings: Vec<Crossing>,
-    choices: Vec<Choice>,
-}
-
-priv fn empty_receipt() -> Receipt {
-    Receipt { rolls: [], changes: [], crossings: [], choices: [] }
-}
-
-priv fn entity_index(game: Game, id: str) -> u64 fails { Error } {
-    for i in 0..game.entities.len() {
-        if game.entities[i].id == id { return i }
-    }
-    fail .UnknownEntity(id.clone())
-}
-
 priv fn read_field(entity: Entity, field: str) -> u64 fails { Error } {
     entity.fields.get(field) catch { _ => fail .MissingField(field.clone()) }
 }
 
 pub fn Game.field(game: Game, id: str, field: str) -> u64 fails { Error } {
-    read_field(game.entities[entity_index(game, id)?], field)?
+    game.state.field(id, field)?
 }
 
 priv fn meets(entity: Entity, requirements: Vec<Minimum>) -> bool fails { Error } {
@@ -86,52 +76,98 @@ priv fn meets(entity: Entity, requirements: Vec<Minimum>) -> bool fails { Error 
     true
 }
 
-priv fn decrease(mut entity: Entity, field: str, amount: u64, exact: bool) -> Change fails { Error } {
-    let before = read_field(entity, field)?
-    if exact && amount > before { fail .Insufficient }
-    let after = before - std.num.min(amount, before)
-    entity.fields.insert(field.clone(), after)
-    Change { entity: entity.id.clone(), field: field.clone(), before, after }
+priv struct Staged {
+    state: Projection,
+    batch: Batch,
+    draw_index: u64,
+    steps_left: u64,
 }
 
-priv fn Receipt.total(receipt: Receipt, label: str, first_roll: u64) -> u64 fails { Error } {
-    for i in first_roll..receipt.rolls.len() {
-        if receipt.rolls[i].label == label { return receipt.rolls[i].total }
+priv fn begin(game: Game, actor: str, command: str) -> Staged {
+    Staged {
+        state: game.state.clone(),
+        batch: Batch { actor: actor.clone(), command: command.clone(), facts: [] },
+        draw_index: 0,
+        steps_left: 1024,
+    }
+}
+
+priv fn decrease(mut staged: Staged, index: u64, field: str, amount: u64, exact: bool) fails { Error } {
+    let before = read_field(staged.state.entities[index], field)?
+    if exact && amount > before { fail .Insufficient }
+    let after = before - std.num.min(amount, before)
+    staged.state.entities[index].fields.insert(field.clone(), after)
+    staged.batch.facts.push(.Changed(Change {
+        entity: staged.state.entities[index].id.clone(), field: field.clone(), before, after,
+    }))
+}
+
+priv fn Value.read(value: Value, actor: Entity) -> u64 fails { Error } {
+    match value {
+        .Literal(number) => number,
+        .Field(field) => read_field(actor, field)?,
+    }
+}
+
+priv fn roll_total(rolls: Vec<Roll>, label: str) -> u64 fails { Error } {
+    for roll in rolls {
+        if roll.label == label { return roll.total }
     }
     fail .UnknownRoll(label.clone())
 }
 
-priv fn resolve(program: Vec<Step>, mut entities: Vec<Entity>, actor: u64, target: u64,
-                draws: [u64], first_roll: u64, mut receipt: Receipt) fails { Error } {
+// Conditionals share the caller's roll scope. Delegation gets its own scope,
+// but all calls in the root share the draw cursor and ordered fact batch.
+priv fn resolve(program: Vec<Step>, commands: Map<str, Command>, mut staged: Staged,
+                actor: u64, target: u64, draws: [u64], mut rolls: Vec<Roll>) fails { Error } {
     for step in program {
+        if staged.steps_left == 0 { fail .Invalid("resolution step limit exceeded") }
+        staged.steps_left -= 1
         match step {
             .Spend { field, amount } => {
-                receipt.changes.push(decrease(mut entities[actor], field, amount, true)?)
+                decrease(mut staged, actor, field, amount, true)?
             },
             .Roll { label, sides, bonus } => {
-                let i = receipt.rolls.len()
-                if i >= draws.len() || draws[i] < 1 || draws[i] > sides { fail .InvalidDraw }
+                let die = sides.read(staged.state.entities[actor])?
+                let modifier = bonus.read(staged.state.entities[actor])?
+                if die == 0 || die > std.u64.MAX - modifier { fail .Invalid("invalid roll range") }
+                let i = staged.draw_index
+                if i >= draws.len() || draws[i] < 1 || draws[i] > die { fail .InvalidDraw }
                 let face = draws[i]
-                receipt.rolls.push(Roll { label: label.clone(), sides, face, bonus, total: face + bonus })
+                let roll = Roll { label: label.clone(), sides: die, face, bonus: modifier, total: face + modifier }
+                staged.draw_index += 1
+                staged.batch.facts.push(.Rolled { actor: staged.state.entities[actor].id.clone(), roll: roll.clone() })
+                rolls.push(move roll)
             },
             .IfAtLeast { label, field, steps } => {
-                if receipt.total(label, first_roll)? >= read_field(entities[target], field)? {
-                    resolve(steps, mut entities, actor, target, draws, first_roll, mut receipt)?
+                if roll_total(rolls, label)? >= read_field(staged.state.entities[target], field)? {
+                    resolve(steps, commands, mut staged, actor, target, draws, mut rolls)?
                 }
             },
             .Reduce { field, label } => {
-                let amount = receipt.total(label, first_roll)?
-                receipt.changes.push(decrease(mut entities[target], field, amount, false)?)
+                decrease(mut staged, target, field, roll_total(rolls, label)?, false)?
+            },
+            .Call(command) => {
+                let .Some(callee) = commands.get_view(command) else { fail .Invalid("unknown callee: $command") }
+                let .Resolve(steps) = callee.body else { fail .Invalid("callee takes a route") }
+                if !meets(staged.state.entities[actor], callee.minimums)? { fail .RequirementFailed }
+                staged.batch.facts.push(.Called {
+                    command: command.clone(),
+                    actor: staged.state.entities[actor].id.clone(),
+                    target: staged.state.entities[target].id.clone(),
+                })
+                let nested: Vec<Roll> = []
+                resolve(steps, commands, mut staged, actor, target, draws, mut nested)?
             },
         }
     }
 }
 
 priv fn check_actor(game: Game, actor: str, command: str) -> u64 fails { Error } {
-    let index = entity_index(game, actor)?
-    if !game.entities[index].grants.contains(command) { fail .NotGranted }
+    let index = entity_index(game.state, actor)?
+    if !game.state.entities[index].grants.contains(command) { fail .NotGranted }
     let .Some(definition) = game.commands.get_view(command) else { fail .NotGranted }
-    if !meets(game.entities[index], definition.minimums)? { fail .RequirementFailed }
+    if !meets(game.state.entities[index], definition.minimums)? { fail .RequirementFailed }
     index
 }
 
@@ -139,12 +175,11 @@ priv fn check_actor(game: Game, actor: str, command: str) -> u64 fails { Error }
 /// Failed commands leave the game untouched, including its history.
 pub fn Game.issue(mut game: Game, actor: str, command: str, target: str, draws: [u64]) -> Receipt fails { Error } {
     let from_index = check_actor(game, actor, command)?
-    let to_index = entity_index(game, target)?
+    let to_index = entity_index(game.state, target)?
     let .Some(definition) = game.commands.get_view(command) else { fail .NotGranted }
     let .Resolve(steps) = definition.body else { fail .Invalid("this command takes a route") }
-    let staged = game.entities.clone()
-    let receipt = empty_receipt()
-    resolve(steps, mut staged, from_index, to_index, draws, 0, mut receipt)?
-    commit_issue(mut game, move staged, receipt)
-    receipt
+    let staged = begin(game, actor, command)
+    let rolls: Vec<Roll> = []
+    resolve(steps, game.commands, mut staged, from_index, to_index, draws, mut rolls)?
+    commit_issue(mut game, move staged)
 }

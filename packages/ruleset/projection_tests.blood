@@ -1,0 +1,101 @@
+namespace ruleset
+
+priv fn expected_move(accept: bool, stops: bool) -> Vec<engine.Fact> {
+    let facts: Vec<engine.Fact> = [
+        .Changed(engine.Change { entity: "branna", field: "movement", before: 30, after: 25 }),
+        .Crossed(first_crossing()),
+        .Chose(engine.Choice { offer: exit_offer(), accepted: accept }),
+    ]
+    if accept {
+        facts.push(.Changed(engine.Change { entity: "guard", field: "reactions", before: 1, after: 0 }))
+        facts.push(.Called { command: "strike", actor: "guard", target: "branna" })
+        facts.push(.Rolled {
+            actor: "guard", roll: engine.Roll { label: "hit", sides: 20, face: 13, bonus: 4, total: 17 },
+        })
+        facts.push(.Rolled {
+            actor: "guard", roll: engine.Roll { label: "damage", sides: 6, face: 5, bonus: 2, total: 7 },
+        })
+        let before: u64 = if stops { 7 } else { 49 }
+        facts.push(.Changed(engine.Change { entity: "branna", field: "hp", before, after: before - 7 }))
+    }
+    if !stops {
+        facts.push(.Changed(engine.Change { entity: "branna", field: "movement", before: 25, after: 20 }))
+        facts.push(.Crossed(exit_offer().crossing))
+        facts.push(.Changed(engine.Change { entity: "branna", field: "movement", before: 20, after: 15 }))
+        facts.push(.Crossed(engine.Crossing { mover: "branna", origin: EXIT, destination: END }))
+    }
+    facts
+}
+
+test "Gatehouse reconstructs every command boundary from ordered facts" {
+    provide { std.sys.Host } {
+        let yaml = read_gatehouse()?
+        let wounded = yaml.replace("hp: 49", "hp: 7")
+        let cases = [(yaml.clone(), false, false), (yaml, true, false), (wounded, true, true)]
+        for (source, accept, stops) in cases {
+            let game = engine.load(source)?
+            let live: Vec<engine.Projection> = [game.projection()]
+            let receipts: Vec<engine.Receipt> = [game.issue("branna", "attack", "guard", [8, 5])?]
+            live.push(game.projection())
+            let move_draws: Vec<u64> = if accept { [13, 5] } else { [] }
+            let prompted: u64 = 0
+            receipts.push(game.issue_route("branna", "move", [INSIDE, EXIT, END], move_draws) { offer =>
+                assert offer == exit_offer()
+                prompted += 1
+                accept
+            }?)
+            live.push(game.projection())
+            if stops {
+                let follow_up = try game.issue("branna", "attack", "scout", [6, 4])
+                assert follow_up is .Err(.RequirementFailed)
+                assert game.projection() == live[2]
+            } else {
+                receipts.push(game.issue("branna", "attack", "scout", [6, 4])?)
+                live.push(game.projection())
+            }
+            let batches = game.committed()
+            assert batches.len() == receipts.len()
+
+            // Replay gets only a detached initial state and the committed log.
+            // No live state, resolver, YAML, draws or chooser go into apply.
+            let projection = game.initial()
+            assert projection == live[0]
+            for i in 0..batches.len() {
+                let observed = projection.apply(batches[i])?
+                assert projection == live[i + 1]
+                assert observed == receipts[i]
+            }
+
+            assert batches[0].actor == "branna" && batches[0].command == "attack"
+            let attack_facts: Vec<engine.Fact> = [
+                .Changed(engine.Change { entity: "branna", field: "attacks", before: 2, after: 1 }),
+                .Called { command: "strike", actor: "branna", target: "guard" },
+                .Rolled { actor: "branna", roll: engine.Roll { label: "hit", sides: 20, face: 8, bonus: 7, total: 15 } },
+                .Rolled { actor: "branna", roll: engine.Roll { label: "damage", sides: 8, face: 5, bonus: 4, total: 9 } },
+                .Changed(engine.Change { entity: "guard", field: "hp", before: 30, after: 21 }),
+            ]
+            assert batches[0].facts == attack_facts
+            assert batches[1].actor == "branna" && batches[1].command == "move"
+            assert batches[1].facts == expected_move(accept, stops)
+            if !stops {
+                assert batches[2].actor == "branna" && batches[2].command == "attack"
+                assert batches[2].facts[1] == .Called { command: "strike", actor: "branna", target: "scout" }
+            }
+
+            for n in 0..batches.len() {
+                let i = batches.len() - 1 - n
+                assert game.undo() == .Some(receipts[i].clone())
+                assert game.projection() == live[i]
+                assert game.committed().len() == i
+            }
+            assert game.undo().is_none()
+            for i in 0..batches.len() {
+                assert game.redo() == .Some(receipts[i].clone())
+                assert game.projection() == live[i + 1]
+            }
+            assert game.redo().is_none()
+            assert game.committed() == batches
+            assert prompted == 1
+        }
+    }
+}

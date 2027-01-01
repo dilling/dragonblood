@@ -1,0 +1,87 @@
+namespace ruleset
+
+test "Gatehouse transfers the defender feature without changing Move" {
+    provide { std.sys.Host } {
+        let source = read_gatehouse()?
+        let attachment = "    features: [opportunity_attack]\n"
+        let detached = source.replace(attachment, "")
+        assert detached != source
+        let unopposed = engine.load(detached)?
+        let move_alone = unopposed.issue_route("branna", "move", [INSIDE, EXIT, END], []) { _ =>
+            assert false
+            false
+        }?
+        assert move_alone.choices.is_empty() && move_alone.rolls.is_empty()
+        assert move_alone.crossings.len() == 3
+        assert unopposed.field("branna", "hp")? == 49
+        assert unopposed.field("branna", "movement")? == 15
+        assert unopposed.field("guard", "reactions")? == 1
+        assert unopposed.field("scout", "reactions")? == 2
+
+        let transferred = detached.replace("  scout:\n", "  scout:\n$attachment")
+        assert transferred != detached
+        let die_sizes: Vec<u64> = [20, 21]
+        for sides in die_sizes {
+            // In a second run edit only Strike's die. Both real call sites must
+            // see that edit; observing equivalent damage would not prove it.
+            let strike = "  strike:\n    requires: {hp: 1}\n    resolve:\n      - roll: d"
+            let variant = transferred.replace("${strike}20", "$strike$sides")
+            if sides == 21 { assert variant != transferred }
+            let game = engine.load(variant)?
+            let attack = game.issue("branna", "attack", "guard", [8, 5])?
+            assert attack.batch.facts[1] == .Called { command: "strike", actor: "branna", target: "guard" }
+            assert attack.rolls[0].sides == sides && attack.rolls[0].total == 15
+            assert game.field("guard", "hp")? == 21
+
+            let before = game.projection()
+            let direct = try game.issue("branna", "strike", "guard", [8, 5])
+            assert direct is .Err(.NotGranted)
+            assert game.projection() == before
+            assert game.committed() == [attack.batch.clone()]
+
+            let scout_offer = engine.Offer {
+                owner: "scout", prompt: exit_offer().prompt, crossing: exit_offer().crossing,
+            }
+            let prompted: u64 = 0
+            let moved = game.issue_route("branna", "move", [INSIDE, EXIT, END], [13, 5]) { offer =>
+                assert offer == scout_offer
+                prompted += 1
+                true
+            }?
+            assert prompted == 1
+            assert moved.batch.facts[2] == .Chose(engine.Choice { offer: scout_offer, accepted: true })
+            assert moved.batch.facts[3] == .Changed(engine.Change { entity: "scout", field: "reactions", before: 2, after: 1 })
+            assert moved.batch.facts[4] == .Called { command: "strike", actor: "scout", target: "branna" }
+            assert moved.batch.facts[5] == .Rolled {
+                actor: "scout", roll: engine.Roll { label: "hit", sides, face: 13, bonus: 8, total: 21 },
+            }
+            assert moved.batch.facts[6] == .Rolled {
+                actor: "scout", roll: engine.Roll { label: "damage", sides: 10, face: 5, bonus: 4, total: 9 },
+            }
+            assert moved.crossings == move_alone.crossings
+            assert game.field("branna", "hp")? == 40
+            assert game.field("guard", "reactions")? == 1
+            assert game.field("branna", "reactions")? == 3
+            assert game.field("scout", "reactions")? == 1
+            assert game.committed() == [attack.batch, moved.batch.clone()]
+            let moved_state = game.projection()
+            assert game.undo() == .Some(moved.clone())
+            assert game.projection() == before
+            assert game.redo() == .Some(moved)
+            assert game.projection() == moved_state
+            assert prompted == 1
+        }
+    }
+}
+
+test "Gatehouse rejects invalid delegation references and feature events at load" {
+    provide { std.sys.Host } {
+        let source = read_gatehouse()?
+        for name in ["missing", "move", "attack"] {
+            let rejected = try engine.load(source.replace("call: strike", "call: $name"))
+            assert rejected is .Err(.Invalid { .. })
+        }
+        let rejected = try engine.load(source.replace("before: crossing", "before: unsupported"))
+        assert rejected is .Err(.Invalid { .. })
+    }
+}
