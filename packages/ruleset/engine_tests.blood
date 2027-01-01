@@ -1,0 +1,5 @@
+namespace ruleset
+
+test "ruleset can call the public engine API" {
+    assert engine.name() == "Dragonblood"
+}

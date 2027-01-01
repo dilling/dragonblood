@@ -2,6 +2,42 @@
 
 A fresh workspace for restarting Chat D ND.
 
+## Native Blood workspace
+
+[`workspace.blood`](workspace.blood) pins [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30).
+For macOS 15+ on Apple Silicon, install Xcode Command Line Tools (Apple Clang
+17+) and run the following from a clean checkout. This keeps the compiler and
+its bundled standard library together outside the repository for this shell.
+
+```sh
+archive=blood-0.0.30-macos-arm64.tar.gz
+sha256=302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed
+toolchain=$(mktemp -d) &&
+    curl -fsSL "https://github.com/anomalyco/blood/releases/download/v0.0.30/$archive" -o "$toolchain/$archive" &&
+    echo "$sha256  $toolchain/$archive" | shasum -a 256 -c - &&
+    tar -xzf "$toolchain/$archive" -C "$toolchain" &&
+    export PATH="$toolchain:$PATH" &&
+    blood --version
+```
+
+With `blood 0.0.30` on `PATH`, check the workspace, build a native image and
+run the consumer test from the [ruleset package](packages/ruleset):
+
+```sh
+blood pkg graph
+blood check
+out=$(mktemp -d)
+blood build engine.name --emit dylib -o "$out/engine.dylib"
+file "$out/engine.dylib"
+(cd packages/ruleset && BLOOD_NO_VERDICT_CACHE=1 blood test --engine native .)
+```
+
+The graph should show only `ruleset` → `engine` as a test dependency.
+The `dylib` build checks native code generation (expect a Mach-O arm64 library);
+it is not a C API or an input to the test. Blood compiles the test against the
+[engine package](packages/engine) directly. Expect `executed=1 passed=1 failed=0`
+for the call to `engine.name()`.
+
 ## Project coordination
 
 - [GitHub Issues](https://github.com/dilling/dragonblood/issues) tracks backlog items and implementation tasks.
