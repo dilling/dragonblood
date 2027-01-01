@@ -7,6 +7,8 @@ pub enum Fact {
     Chose(Choice),
     Rolled { actor: str, roll: Roll },
     Called { command: str, actor: str, target: str },
+    Equipped { actor: str, slot: Slot, before: Option<str>, after: Option<str> },
+    UsedItem { actor: str, instance: str },
 }
 
 /// One issued root. The index within facts is the execution order.
@@ -35,14 +37,14 @@ priv fn Batch.receipt(batch: Batch) -> Receipt {
             .Crossed(crossing) => receipt.crossings.push(crossing.clone()),
             .Chose(choice) => receipt.choices.push(choice.clone()),
             .Rolled { roll, .. } => receipt.rolls.push(roll.clone()),
-            .Called { .. } => (),
+            .Called { .. } | .Equipped { .. } | .UsedItem { .. } => (),
         }
     }
     receipt
 }
 
 /// Entity state only: no resolver, definitions, command history, draws or callbacks.
-/// Grants and feature attachments are fixed at load for this slice.
+/// Fixed traits, ownership and feature attachments; equipment can change.
 @derive(Eq)
 pub struct Projection {
     priv entities: Vec<Entity>,
@@ -63,6 +65,11 @@ pub fn Projection.position(state: Projection, id: str) -> Square fails { Error }
     square(state.entities[entity_index(state, id)?])?
 }
 
+pub fn Projection.equipped(state: Projection, actor: str, slot: Slot) -> Option<str> fails { Error } {
+    let entity = state.entities[entity_index(state, actor)?]
+    match slot { .MainHand => entity.hand.clone() }
+}
+
 priv fn apply_facts(mut state: Projection, facts: [Fact]) fails { Error } {
     for fact in facts {
         match fact {
@@ -80,7 +87,21 @@ priv fn apply_facts(mut state: Projection, facts: [Fact]) fails { Error } {
                 }
                 state.entities[i].position = .Some(crossing.destination)
             },
-            .Chose(_) | .Rolled { .. } | .Called { .. } => (),
+            .Equipped { actor, slot, before, after } => {
+                let i = entity_index(state, actor)?
+                match slot {
+                    .MainHand => {
+                        if state.entities[i].hand != before {
+                            fail .Invalid("fact does not match prior equipment")
+                        }
+                        if after is .Some(id) && owned_item(state.entities[i], id).is_none() {
+                            fail .Invalid("fact equips an unowned instance")
+                        }
+                        state.entities[i].hand = after.clone()
+                    },
+                }
+            },
+            .Chose(_) | .Rolled { .. } | .Called { .. } | .UsedItem { .. } => (),
         }
     }
 }
@@ -113,6 +134,7 @@ priv fn commit_issue(mut game: Game, move staged: Staged) -> Receipt {
     game.history.push(move staged.batch)
     game.state = move staged.state
     game.boundary += 1
+    game.revision += 1
     receipt
 }
 
@@ -125,6 +147,7 @@ priv fn select_boundary(mut game: Game, boundary: u64) {
     }
     game.state = move state
     game.boundary = boundary
+    game.revision += 1
 }
 
 /// Undo one complete root, returning its original forward receipt.

@@ -1,0 +1,14 @@
+entities:
+  crew:
+    label: Crew
+    grants: [vent]
+    uses: 1
+  coolant:
+    label: Coolant
+    pressure: 3
+commands:
+  vent:
+    label: Vent pressure
+    inputs: {tank: entity}
+    cost: {uses: 1}
+    reduce: {field: pressure, amount: 1}

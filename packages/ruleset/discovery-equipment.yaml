@@ -1,0 +1,46 @@
+entities:
+  branna:
+    label: Branna
+    traits: [character]
+    inventory: [greatsword, flail]
+    equipped: {main_hand: greatsword}
+    attacks: 2
+    ready: 1
+  guard:
+    label: Guard
+    inventory: [greatsword]
+    equipped: {main_hand: greatsword}
+    hp: 30
+    attacks: 2
+    ready: 1
+traits:
+  character: [unarmed, equip, stow]
+items:
+  greatsword: {label: Greatsword, damage: d12, grants: [sword_attack]}
+  flail: {label: Flail, damage: d8, grants: [flail_attack]}
+commands:
+  unarmed:
+    label: Unarmed Attack
+    inputs: {opponent: entity}
+    requires: {ready: 1}
+    cost: {attacks: 1}
+    reduce: {field: hp, amount: d4}
+  equip:
+    label: Equip
+    inputs: {item: item}
+    equip: main_hand
+  stow:
+    label: Stow
+    stow: main_hand
+  sword_attack:
+    label: Greatsword Attack
+    inputs: {opponent: entity}
+    requires: {ready: 1}
+    cost: {attacks: 1}
+    reduce: {field: hp, amount: weapon_die}
+  flail_attack:
+    label: Flail Attack
+    inputs: {opponent: entity}
+    requires: {ready: 1}
+    cost: {attacks: 1}
+    reduce: {field: hp, amount: weapon_die}

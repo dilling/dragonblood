@@ -1,4 +1,6 @@
-# Reduced Gatehouse ruleset
+# Native ruleset demonstrations
+
+## Gatehouse
 
 [`gatehouse.yaml`](gatehouse.yaml) runs Attack → Move → Attack as three separate
 commands. The optional defender feature resolves within Move. This package owns
@@ -101,7 +103,8 @@ From the repository root with the [pinned Blood toolchain](../../README.md#nativ
 (cd packages/ruleset && BLOOD_NO_VERDICT_CACHE=1 blood test --engine native .)
 ```
 
-Expected: `ok listed=0 picked=14 executed=14 passed=14 failed=0 skipped=0 refused=0`.
+Expected: `ok listed=0 picked=24 executed=24 passed=24 failed=0 skipped=0 refused=0`
+(the full ruleset suite, including Gatehouse and discovery).
 
 The two correction checks can also be run independently (each selects one test):
 
@@ -136,3 +139,90 @@ started at 7 HP, stops at `[1,1]` with 25 movement and cannot issue the second
 Attack. When able, her separate second Attack deals 8 damage to the scout and
 spends her remaining attack. Tests also cover invalid route tails, invalid
 draws, and loading fresh definitions with different authored values.
+
+## Run the discovery round trip
+
+From the repository root, with Blood **0.0.30** on `PATH`:
+
+```sh
+blood pkg graph
+blood check
+blood lint
+(cd packages/ruleset && BLOOD_NO_VERDICT_CACHE=1 blood test --engine native . -k discovery)
+```
+
+The discovery filter runs 10 native tests. To run a single probe, replace
+`discovery` after `-k` with one of these quoted substrings (each selects one):
+
+| Filter | What to observe |
+| --- | --- |
+| `equipment round trip` | Start with sword and 2 attacks. Greatsword Attack → Stow → Equip Flail → Flail Attack leaves Guard at 16 HP and Branna at 0 attacks. Check the intermediate states, reordered inventory and renamed definition, exact slot/instance facts, and full replay/undo/redo. |
+| `unarmed trait` | From a fresh state with the sword held, deal 3 unarmed damage and spend one attack without changing the hand. |
+| `renaming both command and input` | The same consumer vents Coolant from 3 to 2 and spends the crew's one use through both `vent(tank)` and `release(vessel)`. Neither name is in the consumer. |
+| `original sword restored` | An old revision is rejected even with the original sword restored. |
+| `unequipped and replaced source` | The old handle at the current revision is rejected with an empty hand and with a different copy of the same sword equipped. The new grant binds that exact copy. |
+| `cross-actor grant` | Current foreign weapon and trait handles, extra `weapon`, missing/duplicate/wrong-name/wrong-type arguments, and unknown or ineligible entity references all fail. |
+| `foreign item` | An identical foreign copy, an unknown item, and disabled Stow and Equip all fail. |
+| `empty required sets` | Cost failure, prerequisite failure and an empty required candidate set remain visible as disabled grants. |
+| `staged cost` | An out-of-range face fails after one draw callback; no staged spend is committed and redo remains available. |
+| `invalid initial bindings` | Invalid initial equipment and attempts to bypass named arguments through the M1 target API fail. |
+
+The test observer reads [equipment](discovery-equipment.yaml) and
+[maintenance](discovery-maintenance.yaml), selects displayed references and
+supplies controlled faces. The [shared consumer](discovery_consumer_tests.blood)
+builds requests from only the public catalog and selections. It has no access
+to fixture text, state, expected results, or game-specific command/argument names.
+
+### Public loop and trial limits
+
+- `game.discover(actor)` returns the actor, current revision and grants for
+  the finite-input interface. Submit `{actor, revision, grant, arguments}` via
+  `game.submit(request, draw)`, with the names and tagged references discovery
+  supplied. The submit path rechecks the current actor and exact grant source,
+  prerequisites, cost, names, types and eligible references. No draw callback
+  runs on an authorization or argument rejection. A callback can be called once
+  during a valid resolution; an invalid face aborts that root.
+- The trial loader supports one `main_hand`, fixed ownership with distinct
+  per-game IDs, and trait or equipped grants. A labeled command specifies an
+  Equip, Stow, or field reduction. A reduction takes one named entity input;
+  its candidates have a positive value in the reduced field. Equip takes one
+  named item input of the owned copy; Stow has no inputs. `cost` is one actor
+  field spend, and `requires` checks actor field minimums. Reductions can use
+  a constant, die, or `weapon_die` from the declaring equipped instance.
+  These are fixture conventions, not a general command language. Gatehouse
+  positional/route APIs continue to work independently.
+- Successful issue, undo and redo advance the request revision. Endpoints and
+  rejected requests do not. `Projection.equipped` gives the stable instance
+  for a slot; the `Equipped` fact records its prior and next instance and
+  `UsedItem` identifies the actual bound copy. For replay, load the same
+  definitions and initial identities, apply each ordered batch to a detached
+  initial projection, and use `fresh.inspect(projection, actor)` to derive
+  the semantic catalog without issuing a revision. The tests do that from scratch
+  for each prefix and rediscover after every undo/redo. They compare grants,
+  sources, names, types, candidate references/labels and blocking reasons,
+  ignoring order and handles.
+- Handles and revisions are scoped to the in-memory game, not account
+  authorization or network tokens. There is no hidden-information policy,
+  persistence, new route discovery, or broader equipment system here.
+
+### Verify that the tests discriminate
+
+For each mutation below, extract a separate disposable copy of the candidate
+(`git archive <candidate-sha> | tar -x -C "$copy"`; create `$copy` first).
+Make only that change, check it still compiles with `blood check`, then run
+the single named probe there with `BLOOD_NO_VERDICT_CACHE=1`. Expect one
+**executed failure**, not a compile error, missing test, or refused test.
+
+| Disposable mutation | Probe filter |
+| --- | --- |
+| Remove the revision check in `Game.submit`. | `original sword restored` |
+| Check only actor equality instead of exact live-grant membership in `Game.submit`. | `unequipped and replaced source` |
+| Compare live handle command and source, ignoring the handle actor. | `cross-actor grant` |
+| Accept any typed item reference in `selected_value` before checking candidate membership. | `foreign item` |
+| In `selected_value`, accept surplus arguments when there is a required input. | `cross-actor grant` |
+| Remove the `grant.blocked` rejection in `Game.submit`. | `foreign item` |
+| Call `draw(1)` before validation in `Game.submit`. | `original sword restored` |
+| Truncate redo at entry to `Game.submit`, before validation. | `original sword restored` |
+| Ignore `Equipped` in `apply_facts`. | `equipment round trip` |
+| For `UsedItem`, record the first owned copy of the definition instead of the equipped instance. | `unequipped and replaced source` |
+| Hardcode `"tank"` as the argument name in the consumer. | `renaming both command and input` |

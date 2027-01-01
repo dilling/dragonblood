@@ -6,6 +6,10 @@ pub enum Error {
     UnknownEntity { id: str },
     MissingField { field: str },
     NotGranted,
+    StaleRevision,
+    InvalidArguments,
+    IneligibleReference,
+    Blocked { reason: BlockReason },
     RequirementFailed,
     Insufficient,
     InvalidDraw,
@@ -15,9 +19,13 @@ pub enum Error {
 @derive(Eq)
 priv struct Entity {
     id: str,
+    label: str,
     fields: Map<str, u64>,
     grants: Vec<str>,
     features: Vec<str>,
+    traits: Vec<str>,
+    inventory: Vec<Item>,
+    hand: Option<str>,
     position: Option<Square>,
 }
 
@@ -44,6 +52,7 @@ priv struct Command {
 priv enum Body {
     Resolve(Vec<Step>),
     Walk(Walk),
+    Discover(DiscoveredAction),
 }
 
 pub struct Game {
@@ -51,8 +60,11 @@ pub struct Game {
     priv initial: Projection,
     priv commands: Map<str, Command>,
     priv features: Map<str, ExitOffer>,
+    priv items: Map<str, ItemDefinition>,
+    priv traits: Map<str, Vec<str>>,
     priv history: Vec<Batch>,
     priv boundary: u64,
+    priv revision: u64,
 }
 
 @derive(Eq, Show)
@@ -116,6 +128,14 @@ priv fn roll_total(rolls: Vec<Roll>, label: str) -> u64 fails { Error } {
     fail .UnknownRoll(label.clone())
 }
 
+priv fn record_roll(mut staged: Staged, actor: u64, label: str, sides: u64,
+                    face: u64, bonus: u64) -> Roll fails { Error } {
+    if face < 1 || face > sides { fail .InvalidDraw }
+    let roll = Roll { label: label.clone(), sides, face, bonus, total: face + bonus }
+    staged.batch.facts.push(.Rolled { actor: staged.state.entities[actor].id.clone(), roll: roll.clone() })
+    roll
+}
+
 // Conditionals share the caller's roll scope. Delegation gets its own scope,
 // but all calls in the root share the draw cursor and ordered fact batch.
 priv fn resolve(program: Vec<Step>, commands: Map<str, Command>, mut staged: Staged,
@@ -132,11 +152,9 @@ priv fn resolve(program: Vec<Step>, commands: Map<str, Command>, mut staged: Sta
                 let modifier = bonus.read(staged.state.entities[actor])?
                 if die == 0 || die > std.u64.MAX - modifier { fail .Invalid("invalid roll range") }
                 let i = staged.draw_index
-                if i >= draws.len() || draws[i] < 1 || draws[i] > die { fail .InvalidDraw }
-                let face = draws[i]
-                let roll = Roll { label: label.clone(), sides: die, face, bonus: modifier, total: face + modifier }
+                if i >= draws.len() { fail .InvalidDraw }
+                let roll = record_roll(mut staged, actor, label, die, draws[i], modifier)?
                 staged.draw_index += 1
-                staged.batch.facts.push(.Rolled { actor: staged.state.entities[actor].id.clone(), roll: roll.clone() })
                 rolls.push(move roll)
             },
             .IfAtLeast { label, field, steps } => {
@@ -177,6 +195,7 @@ pub fn Game.issue(mut game: Game, actor: str, command: str, target: str, draws: 
     let from_index = check_actor(game, actor, command)?
     let to_index = entity_index(game.state, target)?
     let .Some(definition) = game.commands.get_view(command) else { fail .NotGranted }
+    if definition.body is .Discover(_) { fail .Invalid("this command requires discovery submission") }
     let .Resolve(steps) = definition.body else { fail .Invalid("this command takes a route") }
     let staged = begin(game, actor, command)
     let rolls: Vec<Roll> = []
