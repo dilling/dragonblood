@@ -128,9 +128,8 @@ generate or consume that credit. A miss still consumes the resource.
 **Scope proposal.** The [offer](triggers-and-reactions.md#choosing-an-attack-for-a-reaction)
 supplies `opportunity` and fixes the mover as target. The chosen grant retains
 its own source and dice. Forward that context through the wrapper to the shared
-attack. A `before: attack` feature can inspect the same labels without knowing
-what was spent. An unrelated triggered attack, even inside the same Move,
-does not inherit them. A client cannot add labels to change eligibility.
+attack. A [handler can observe the labels without inheriting them](triggers-and-reactions.md#observing-a-command-is-not-calling-it).
+A client cannot add labels to change eligibility.
 
 **Discriminating check.** Give a defender a trait that waives the reaction
 cost of an opportunity attack. The attack is still an opportunity attack.
