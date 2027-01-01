@@ -235,23 +235,25 @@ Separate *what can be named here* from *what can succeed now*.
 The author chooses which conditions define the argument and which block execution.
 This is not a static versus dynamic distinction: ownership can change too.
 Use the same expressions in both places. Illustrative command excerpt for a
-game where bows can target creatures and the maximum range is six cells:
+game where bows can target creatures and the grant binds `reach: 6`:
 
 ```yaml
 shoot:
   inputs:
+    reach: counter
     target:
       type: entity
       where: "'creature' in candidate.traits and candidate != self"
   requires:
-    - check: distance(self, target) <= 6
-      reason: out_of_range
-      details: {distance: "distance(self, target)", maximum: 6, unit: "'cells'"}
+    - check: distance(self, target) <= reach
+      message: That target is beyond your bow's range.
+      argument: target
+      details: {distance: "distance(self, target)", maximum: reach, unit: "'cells'"}
 ```
 
 `where` refines the `entity` shorthand, not a new engine type. Only consider
 references the actor may know about. `requires` can still be a bare expression;
-the expanded form illustrates a reason and safe values for a failed check.
+the expanded form illustrates a message and safe values for a failed check.
 All creatures in this example have positions. Another game may allow shooting
 objects. An enemy identity, a range rule and a unit are not engine conventions.
 
@@ -272,12 +274,12 @@ a malformed request. An example result, rendered by the host:
 blocked:
   argument: target
   reference: raider
-  reason: out_of_range
+  message: That target is beyond your bow's range.
   details: {distance: 9, maximum: 6, unit: cells}
 ```
 
-“The Raider is 9 cells away. Your bow reaches 6.” The host can localize this
-without interpreting the expression or asking a model to invent the cause.
+The host can display the message immediately and optionally show the distance
+and maximum alongside it. No model call or expression interpretation is needed.
 Only disclose permitted details. If all choices are blocked, preserve their
 explanations but mark the grant unavailable. An unresolved check is neither
 ready nor blocked. Recheck on issue; after movement rediscover at the new
@@ -313,11 +315,82 @@ accepted. Change the Raider's distance to 6: both projections now allow both
 creatures. For [Triage](../decisions/resolution/triage.yaml), expose `patient`
 but not the grant-bound `amount`. Never infer a patient from HP alone.
 
-**Open:** exact spelling, how to present multiple reasons, and how to narrow
+**Open:** exact spelling, [how to present multiple reasons](#explaining-a-blocked-command), and how to narrow
 dependent arguments. If `target` depends on a selected `weapon`, independent
 enums can admit impossible pairs. Prefer staged choices or valid combinations,
 not a claim that the Cartesian product is ready. This is product design,
 not an additional requirement for the reduced native demonstration.
+
+## Explaining a blocked command
+
+**[Agreed direction](https://github.com/dilling/dragonblood/issues/1#issuecomment-8274621872).**
+A literal `message` is enough to explain a failed prerequisite. The host can
+display it directly, even when the request came from an LLM. The result kind
+`blocked` tells software what happened; do not parse the prose to decide what
+to do. Defer custom reason codes until a consumer needs to distinguish causes
+independently of wording.
+
+**Proposed notation.** Keep `requires` as a single boolean expression when a generic
+explanation suffices. If authors need distinct explanations, allow an ordered
+list. Each entry is either a boolean expression or a `check` with optional
+`message`, `argument` and `details`. The list
+means short-circuit `and`, not a new expression language.
+
+```yaml
+requires: self == turn
+```
+
+```yaml
+requires:
+  - check: self.arrows > 0
+    message: You have no arrows left.
+  - check: distance(self, target) <= reach
+    argument: target
+    message: That target is beyond your bow's range.
+    details: {distance: "distance(self, target)", maximum: reach, unit: "'cells'"}
+```
+
+Here the bow grant binds `reach: 6`. The same value drives the comparison
+and explanation. `argument` names a declared input; the engine supplies its
+bound reference. Omit it for a command-wide blocker such as missing arrows.
+`message` is text, not an interpolated formula. `details` values use ordinary
+expressions. Without a safe message the host can say “Shoot is unavailable.”
+Neither host nor model should infer a cause by parsing the predicate.
+
+**Proposed: first failure wins.** Check the actor's authority, revision and argument
+domain before explaining a specific submission. For a valid selection, use
+the same pure checks in discovery and issuance. Stop at the first false check
+and evaluate only its details. If a required binding is not yet known during
+discovery, leave the dependent result unresolved rather than claiming success.
+For a delegated prerequisite, preserve the actual failing reason; do not
+require a second copy of its predicate on the wrapper.
+
+| Situation | Expected observation |
+|---|---|
+| No arrows, Raider 9 cells away | Show “You have no arrows left.” without a model call or range calculation. |
+| One arrow, same Raider | Show the range message for `target: raider`, distance 9, maximum 6. The arrow remains. |
+| One arrow, Scout at 6 | Ready. Discovery neither spends nor rolls. |
+| Stale selection, unknown or undisclosed target | Reject the request without revealing a target-specific blocker. |
+| Broken expression or invalid detail binding | A rules error, not a player mistake. Reject invalid declarations before activation; abort staged work on runtime failure. |
+
+This also matters for [Triage](expressions.md#worked-example-triage):
+
+```yaml
+requires:
+  - self.supplies > 0 and amount > 0
+  - check: has(patient.hp) and has(patient.max_hp)
+    message: This patient has no complete health record.
+  - check: patient.hp < patient.max_hp / 2
+    message: This treatment is only for patients below half health.
+```
+
+The dummy lacks `max_hp`. Reporting every failing expression would try to
+read the very field the guard found missing. A separate list of independent
+advisories could be useful later, but must not change prerequisite semantics.
+Check names and types even in skipped branches. A blocked attempt consumes
+nothing and creates no gameplay facts or undo boundary. Only expose details
+safe for the recipient; if the cause is private, give a generic explanation
+instead of forwarding internal diagnostics.
 
 ## Discovery round trip
 
